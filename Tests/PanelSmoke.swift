@@ -1,0 +1,209 @@
+import AppKit
+
+@main
+struct PanelSmoke {
+    @MainActor
+    static func main() {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        Task { @MainActor in
+            do {
+                try await checkMoveSelection()
+                if !CommandLine.arguments.contains("--move-only") {
+                    try await checkPanel()
+                    try await checkConflictPanel()
+                }
+                app.terminate(nil)
+            } catch {
+                fatalError("Falha ao preparar os arquivos do teste: \(error)")
+            }
+        }
+        app.run()
+    }
+
+    @MainActor
+    static func checkPanel() async throws {
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try files.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: folder) }
+        try Data().write(to: folder.appendingPathComponent("Relatório.pdf"))
+        try Data().write(to: folder.appendingPathComponent("Notas.txt"))
+        let suite = "com.stogy.tests.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let folderPicker = FolderPicker(defaults: defaults)
+        let panel = SearchPanel(downloadsDirectory: folder, folderPicker: folderPicker)
+
+        for cycle in 1...2 {
+            if cycle == 2 {
+                try Data().write(to: folder.appendingPathComponent("Novo.txt"))
+            }
+            panel.show()
+            panel.show()
+            precondition(NSApp.windows.filter { $0 is SearchPanel && $0.isVisible }.count == 1)
+            precondition(NSApp.keyWindow === panel)
+            guard let editor = panel.firstResponder as? NSTextView else {
+                fatalError("Campo sem foco no ciclo \(cycle)")
+            }
+            precondition(editor.string.isEmpty)
+            let expectedCount = cycle + 1
+            let deadline = Date().addingTimeInterval(2)
+            while panel.picker.matches.count != expectedCount && Date() < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let matches = panel.picker.matches
+            precondition(matches.count == expectedCount)
+            precondition(panel.picker.highlighted == matches[0].id)
+            press("\u{F701}", keyCode: 125, in: panel)
+            precondition(panel.picker.highlighted == matches[1].id)
+            press("\u{F700}", keyCode: 126, in: panel)
+            precondition(panel.picker.highlighted == matches[0].id)
+
+            press("e", keyCode: 14, in: panel)
+            precondition(editor.string == "e")
+            precondition(panel.picker.matches.map(\.name) == ["Relatório.pdf"])
+            press("\r", keyCode: 36, in: panel)
+            precondition(panel.picker.chosen?.name == "Relatório.pdf")
+            precondition(folderPicker.screen == .destinations && folderPicker.query.isEmpty)
+            guard let destinationEditor = panel.firstResponder as? NSTextView else {
+                fatalError("Campo de destino sem foco")
+            }
+            precondition(destinationEditor.string.isEmpty)
+            press("p", keyCode: 35, in: panel)
+            precondition(folderPicker.query == "p")
+            panel.showFolderSettings()
+            precondition(folderPicker.screen == .settings)
+            press("\u{1b}", keyCode: 53, in: panel)
+            precondition(panel.isVisible && folderPicker.screen == .destinations && folderPicker.query == "p")
+            press("\u{1b}", keyCode: 53, in: panel)
+            precondition(panel.isVisible && folderPicker.screen == .downloads && panel.picker.chosen == nil)
+            precondition((panel.firstResponder as? NSTextView)?.string == "e")
+            if cycle == 2 {
+                precondition(panel.makeFirstResponder(nil))
+            }
+            press("\u{1b}", keyCode: 53, in: panel)
+            precondition(!panel.isVisible, "Esc não fechou o painel")
+            print("Ciclo \(cycle): foco, filtro, setas, Enter e Esc OK")
+        }
+    }
+
+    @MainActor
+    static func checkMoveSelection() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let targetFolder = root.appendingPathComponent("Destination")
+        try files.createDirectory(at: targetFolder, withIntermediateDirectories: true)
+        let source = root.appendingPathComponent("download.txt")
+        let target = targetFolder.appendingPathComponent(source.lastPathComponent)
+        let original = Data("download".utf8)
+        let existing = Data("destination".utf8)
+        try original.write(to: source)
+        try existing.write(to: target)
+
+        let suite = "com.stogy.tests.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let id = UUID()
+        let base = FolderBase(id: id, path: root.path, bookmark: Data(), writable: true)
+        try FolderBase.save([base], in: defaults)
+        let picker = FolderPicker(defaults: defaults)
+        let chosen = DestinationFolder(url: targetFolder, baseID: id)
+        picker.chosen = chosen
+        let download = Download(url: source, addedAt: nil, modifiedAt: nil)
+        let operation: @Sendable (Download, DestinationFolder, FolderBase) throws -> URL = {
+            try DownloadMove.move($0.url, into: $1.url, within: URL(fileURLWithPath: $2.path))
+        }
+
+        picker.moveSelected(download, using: operation) { _ in fatalError("Collision moved a file") }
+        try await waitForMove(picker)
+        let preservedSource = try Data(contentsOf: source)
+        let preservedTarget = try Data(contentsOf: target)
+        precondition(picker.chosen?.id == chosen.id && picker.moveError != nil)
+        precondition(preservedSource == original && preservedTarget == existing)
+
+        try files.removeItem(at: target)
+        var confirmed: URL?
+        picker.moveSelected(download, using: operation) { confirmed = $0 }
+        picker.moveSelected(download, using: { _, _, _ in fatalError("Second move entered") }) { _ in
+            fatalError("Second move completed")
+        }
+        try await waitForMove(picker)
+        precondition(confirmed?.path == target.path && picker.moveError == nil)
+        print("Collision preserved selection and both files, and repeated Enter was gated")
+    }
+
+    @MainActor
+    static func checkConflictPanel() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let folder = root.appendingPathComponent("Destination")
+        defer { try? files.removeItem(at: root) }
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        let download = root.appendingPathComponent("report.txt")
+        let destination = folder.appendingPathComponent("report.txt")
+        try Data("download".utf8).write(to: download)
+        try Data("existing".utf8).write(to: destination)
+        let panel = SearchPanel(downloadsDirectory: root)
+        panel.show()
+        let deadline = Date().addingTimeInterval(2)
+        while panel.picker.matches.isEmpty && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard let editor = panel.firstResponder as? NSTextView else { fatalError("Search field not focused") }
+        precondition(panel.control(NSTextField(), textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))))
+        precondition(panel.picker.chosen?.name == download.lastPathComponent)
+        panel.folderPicker.chosen = DestinationFolder(url: folder, baseID: UUID())
+        panel.showConflict(try DownloadConflict.read(source: download, target: destination))
+
+        let conflict = try await waitForSheet(in: panel)
+        precondition(conflict.defaultButtonCell?.title == "Escolher outra pasta")
+        panel.endSheet(conflict, returnCode: .alertSecondButtonReturn)
+        let confirmation = try await waitForSheet(in: panel, replacing: conflict)
+        precondition(confirmation.defaultButtonCell?.title == "Cancelar")
+        panel.endSheet(confirmation, returnCode: .alertFirstButtonReturn)
+        let refreshed = try await waitForSheet(in: panel, replacing: confirmation)
+        precondition(files.fileExists(atPath: download.path) && files.fileExists(atPath: destination.path))
+        precondition(panel.picker.chosen?.name == download.lastPathComponent && panel.folderPicker.chosen?.url == folder)
+        panel.endSheet(refreshed, returnCode: .alertFirstButtonReturn)
+        let completionDeadline = Date().addingTimeInterval(2)
+        while panel.folderPicker.chosen != nil && Date() < completionDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        precondition(panel.folderPicker.chosen == nil && panel.folderPicker.screen == .destinations)
+        precondition(panel.picker.chosen?.name == download.lastPathComponent)
+        panel.orderOut(nil)
+        print("Conflict default, cancel, and alternate destination preserved the download")
+    }
+
+    @MainActor
+    static func waitForSheet(in panel: SearchPanel, replacing previous: NSWindow? = nil) async throws -> NSWindow {
+        let deadline = Date().addingTimeInterval(2)
+        while Date() < deadline {
+            if let sheet = panel.attachedSheet, sheet !== previous { return sheet }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        fatalError("Expected a conflict sheet")
+    }
+
+    @MainActor
+    static func waitForMove(_ picker: FolderPicker) async throws {
+        let deadline = Date().addingTimeInterval(2)
+        while picker.moving && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        precondition(!picker.moving)
+    }
+
+    @MainActor
+    static func press(_ characters: String, keyCode: UInt16, in panel: NSPanel) {
+        let event = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: panel.windowNumber, context: nil,
+            characters: characters, charactersIgnoringModifiers: characters,
+            isARepeat: false, keyCode: keyCode
+        )!
+        NSApp.sendEvent(event)
+    }
+}
