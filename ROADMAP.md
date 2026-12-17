@@ -1,0 +1,23 @@
+# Roadmap do Stogy
+
+O Stogy é um organizador de arquivos local-first para macOS. Cada versão abaixo é composta por incrementos testados e validados antes de avançar.
+
+| Versão | Entrega | Estado |
+| --- | --- | --- |
+| v0.1 · Project Foundation | Pacote Swift StogyCore, Swift Testing e listagem inicial | Concluída |
+| v0.2 · File System Engine | Simulação e operações de arquivo confirmáveis, com testes temporários e PoC de permissões | Em desenvolvimento |
+| v0.3 · Native Launcher | Painel SwiftUI na barra de menus e fluxo controlado de prévia, acessível por atalho | Planejada |
+| v0.4 · Command Pipeline | Interpretar comandos controlados, resolver caminhos, validar, confirmar e executar o plano | Planejada |
+| v0.5 · AI Integration | Interpretador estruturado com Foundation Models. Medir precisão e latência com pelo menos 20 pedidos rotulados, incluindo ambiguidades e pedidos inválidos | Planejada |
+| v0.6 · History & Undo | Histórico local e desfazer as operações suportadas | Planejada |
+| v0.7 · Voice & Advanced Search | Entrada por voz e busca avançada dentro do escopo autorizado | Planejada |
+| v0.8 · Private Beta | Teste em Macs reais, auditoria de permissões e distribuição restrita | Planejada |
+| v1.0 · Public Release | CI, assinatura, desempenho e validação para distribuição pública | Planejada |
+
+## Incrementos da v0.2
+
+- Prévia de movimentação de um arquivo implementada. Aguardando validação do usuário.
+- Próximo incremento proposto. Revalidar e executar o movimento aprovado em diretórios temporários.
+- Validar acesso com App Sandbox e adicionar cópia, renomeação e envio ao Lixo em incrementos próprios.
+
+O [plano anterior](tasks/plan.md) e seu [checklist](tasks/todo.md) registram o protótipo macOS preservado no repositório.

@@ -1,0 +1,210 @@
+# Stogy — Design System & UI Specification
+
+> Documento complementar ao [AGENTS.md](AGENTS.md). Define a direção visual e a experiência do aplicativo. A primeira versão do launcher está prevista para a v0.3 no [ROADMAP.md](ROADMAP.md).
+
+## 1. Direção de produto
+
+Stogy é um organizador de arquivos nativo para macOS, local-first e orientado a comandos. Referências de interação: Raycast e Spotlight. Criar identidade própria; não copiar logotipo, assets ou telas de terceiros. O usuário abre por um atalho global configurável, digita ou fala, revisa um plano concreto, confirma e recebe o resultado. Não é um chatbot: evitar balões de conversa, navegação pesada e explicações longas no fluxo principal.
+
+Princípios: keyboard-first; uma tarefa por estado; informação relevante antes de decoração; segurança visível; aparência nativa; consistência entre estados; acessibilidade; feedback imediato. Nenhuma animação deve bloquear o trabalho ou autorizar uma operação.
+
+## 2. Layout e tokens iniciais
+
+Valores em pontos (pt), propostos para prototipação, não exigências de pixel perfect. Ajustar no Xcode com a janela real e VoiceOver.
+
+| Token | Valor inicial |
+|---|---|
+| Largura do painel | 640 pt; reduzir conforme área útil da tela |
+| Altura | conteúdo variável; aproximadamente 300–480 pt; máximo sugerido 520 pt ou área útil da tela |
+| Raio externo | 16 pt |
+| Raio de linha/botão | 8 pt |
+| Padding principal | 16 pt |
+| Espaçamentos | 4, 8, 12, 16, 24 pt |
+| Campo de comando | 56 pt de altura mínima |
+| Linha de ação | 42 pt de altura mínima |
+| Linha de arquivo com metadados | 48–56 pt de altura mínima |
+| Footer | 44 pt de altura mínima |
+| Fonte | SF (system font), sem fontes externas |
+| Campo de comando | 19 pt, regular |
+| Texto principal | 14 pt, regular ou medium |
+| Título de estado | 16 pt, semibold |
+| Metadados | 12 pt |
+| Ícones | SF Symbols, 16–20 pt, peso regular/medium |
+| Separadores | sutis, ~1 pt; não criar contorno em cada item |
+
+Paleta conceitual (somente referência visual; utilizar cores semânticas adaptativas na implementação):
+
+| Papel | Escuro | Claro |
+|---|---|---|
+| Surface (fallback opaco) | #141416 | #F7F7F8 |
+| Surface elevated / selection | #29292E | #E7E7EA |
+| Primary text | #EDEDF0 | #1B1B1F |
+| Secondary text | #A1A1AA | #5C5C66 |
+| Divider | #303034 | #DADAE0 |
+| Accent (proposta provisória) | #A7B5FF | #4658B7 |
+
+A preferência de cor da marca ainda não foi aprovada. No primeiro protótipo, usar `Color.primary`, `Color.secondary`, `Color.accentColor`, cores de sistema e assets com variantes Any/Dark quando necessário. Não fixar modo escuro. Usar vermelho apenas para ações destrutivas/erros, verde para sucesso e amarelo/laranja para alertas; sempre acompanhar de texto/ícone. Validar contraste, foco e legibilidade. Material/translucidez é opcional; preferir uma única camada de material no painel, com fallback opaco em Reduce Transparency. Evitar aplicar Liquid Glass em todos os itens, blur manual, gradientes decorativos, sombras pesadas e cartões dentro de cartões.
+
+## 3. Estrutura visual
+
+Painel único com três regiões persistentes: `CommandInputView` (topo), conteúdo variável (centro, rolável quando necessário) e `ActionFooterView` (rodapé). Cabeçalho/rodapé não devem sair da tela ao rolar uma lista extensa. Não usar sidebar no launcher. Settings e histórico detalhado podem ter janelas separadas se necessário.
+
+### 3.1 Idle — Launcher
+
+```text
+╭─────────────────────────────────────────────────────────╮
+│ [icon] O que deseja fazer com seus arquivos?       [mic] │
+├─────────────────────────────────────────────────────────┤
+│ Ações rápidas                                           │
+│ › [icon] Mover arquivos                            ⌘ 1 │
+│   [icon] Copiar arquivos                           ⌘ 2 │
+│   [icon] Renomear arquivos                         ⌘ 3 │
+│   [icon] Mover para o Lixo                         ⌘ 4 │
+│   [icon] Histórico de operações                   ⌘ H │
+├─────────────────────────────────────────────────────────┤
+│ stogy                                  Selecionar ↵ Esc │
+╰─────────────────────────────────────────────────────────╯
+```
+
+Campo tem foco ao abrir. Ações rápidas preenchem o comando ou abrem um fluxo de seleção; nunca executam imediatamente. Microfone só habilitado se funcional e autorizado; antes da etapa de voz, omitir ou desabilitar com indicação clara.
+
+### 3.2 Review — Pré-visualização
+
+```text
+╭─────────────────────────────────────────────────────────╮
+│ Mova os últimos 4 arquivos baixados para Receitas        │
+├─────────────────────────────────────────────────────────┤
+│ Mover 4 arquivos                                        │
+│ Downloads → Documentos/Receitas                         │
+│                                                         │
+│ [pdf] receita_bolo.pdf                                  │
+│ [pdf] receita_pao.pdf                                   │
+│ [xls] ingredientes.xlsx                                 │
+│ [pdf] receita_gelato.pdf                                │
+│                                                         │
+│ 4 arquivos • Nenhum conflito identificado                │
+├─────────────────────────────────────────────────────────┤
+│ [Voltar Esc]                        [Mover 4 arquivos ⌘↵]│
+╰─────────────────────────────────────────────────────────╯
+```
+
+Mostrar origem, destino real, quantidade e ação. Agrupar origem/destino quando comuns a todos; em operações heterogêneas, exibir destino por linha. Em renomeação, mostrar nome antigo → novo. Caminhos completos acessíveis via detalhes/tooltip e VoiceOver. Se lista longa, rolagem e contador; nunca ocultar itens do plano confirmado. Confirmar com botão explícito; Enter simples não confirma. Ao editar ou voltar, invalidar a aprovação anterior e reconstruir o plano.
+
+### 3.3 Ambiguity — Esclarecimento
+
+Exibir pergunta curta e lista de opções reais (nome + caminho). Setas selecionam, Enter escolhe e volta ao planejamento; não executa. Se nada encontrado, explicar e oferecer editar/cadastrar pasta autorizada. Não inventar resultados ou selecionar destino ambíguo automaticamente.
+
+### 3.4 Trash — Revisão destrutiva
+
+Título: “Mover 128 arquivos para o Lixo?”. Exibir pasta, quantidade, alcance (sem subpastas), lista de arquivos acessível e indicação de que não é exclusão permanente. Botão com `role: .destructive`, rótulo específico e confirmação deliberada; não usar Enter simples nem atalho destrutivo no MVP. Cancelar sempre disponível antes da execução. Não prometer recuperação garantida.
+
+### 3.5 Processing / Execution
+
+Distinguir interpretação, busca e execução. `ProgressView` indeterminado enquanto não houver progresso mensurável; contador n/m quando houver. Desabilitar envio duplicado. Ações disponíveis dependem do estado. Cancelar interpretação quando suportado; cancelar execução só se o núcleo suportar, explicando que operações concluídas permanecem. Não mostrar porcentagem falsa.
+
+### 3.6 Result / Error
+
+Sucesso: “4 arquivos movidos”, destino, botão fechar, opção desfazer apenas se suportada. Falha parcial: “3 de 4 arquivos movidos”, com lista de falhas e motivos; não esconder sucessos nem mostrar sucesso global. Erros de permissão devem indicar como autorizar a pasta. Desfazer tem seu próprio plano e confirmação.
+
+### 3.7 History / Settings
+
+Histórico: operações por data, ação, quantidade e resultado, com detalhes por arquivo e undo quando possível. Settings: atalho configurável, pastas autorizadas, aparência (sistema por padrão), voz e preferências de privacidade. Evitar informações sensíveis em previews, logs e fixtures.
+
+## 4. Implementação em SwiftUI e AppKit
+
+| Componente | API / técnica |
+|---|---|
+| Menu bar | `MenuBarExtra`; menu com Abrir Stogy, Histórico, Ajustes, Sair |
+| Launcher separado | `NSPanel` + `NSHostingView` + controller AppKit; implementar depois da view estática |
+| Atalho global | `KeyboardShortcuts` (SPM), configurável; sugestão inicial ⌥Space, sujeita a conflitos |
+| Layout | `VStack`, `HStack`, `Spacer`, `Divider`, `ScrollView`, `LazyVStack` quando lista grande |
+| Texto | `TextField`, `@FocusState`, `.focused`, `.onSubmit` |
+| Ícones | `Image(systemName:)`: `folder`, `document`, `arrow.right`, `doc.on.doc`, `pencil`, `trash`, `mic`, `clock.arrow.circlepath`, `checkmark.circle`, `exclamationmark.triangle`; validar nomes com SF Symbols no SDK |
+| Seleção | `List(selection:)` ou linhas com seleção própria, foco e acessibilidade; não substituir comportamento nativo sem necessidade |
+| Teclado | `.keyboardShortcut` para ações locais, `.onKeyPress`/foco quando necessário; não interceptar teclas de edição do TextField |
+| Aparência | `Material`, `RoundedRectangle`, `.background`, `.clipShape`, `.overlay`; `NSVisualEffectView` apenas se necessário para material atrás da janela |
+| Estado | `@Observable` + `@MainActor` para ViewModel; `@State` para estado local |
+| Preview | `#Preview` com dados fictícios e variantes light/dark |
+| Feedback | `ProgressView`, `Button(role: .destructive)`, `Label` |
+
+`MenuBarExtra` é a entrada na barra de menus; sua janela padrão não equivale ao launcher central global. O `PanelController` gerencia exibição do NSPanel, foco inicial, posição na tela ativa, fechar por Esc, reabertura e ciclo de vida. Validar que o painel pode se tornar key window e receber teclado; painéis borderless/nonactivating podem exigir configuração específica. Verificar múltiplos monitores, Spaces e fullscreen na prática. Não presumir que `keyboardShortcut` é global. Evitar ativação permanente/foco roubado; não solicitar permissões extras sem necessidade. Ao abrir, limpar plano pendente antigo conforme política definida; nunca confirmar automaticamente.
+
+## 5. Componentização e estado
+
+Estrutura futura (não criar tudo agora):
+
+```text
+StogyApp/
+  Presentation/
+    DesignSystem/
+      StogyTheme.swift
+      Components/
+        CommandInputView.swift
+        ActionRow.swift
+        FileRow.swift
+        ActionFooterView.swift
+        ShortcutHint.swift
+    Launcher/
+      LauncherView.swift
+      LauncherViewModel.swift
+      LauncherState.swift
+      OperationPreviewView.swift
+      ClarificationView.swift
+      OperationResultView.swift
+    History/
+    Settings/
+  Windowing/
+    LauncherPanelController.swift
+  Resources/
+    Assets.xcassets
+```
+
+Introduzir componentes somente quando usados. `LauncherView` compõe as regiões e apresenta o estado atual. `LauncherViewModel` coordena chamadas ao StogyCore, não implementa operações de arquivos. `StogyCore` não importa SwiftUI. Dados fictícios de UI não consultam o disco.
+
+Estados sugeridos (nomes conceituais): `idle`, `interpreting`, `resolving`, `needsClarification`, `reviewing`, `executing`, `result`, `failed`. Guardar estado de gravação/transcrição separado quando necessário. Usar dados associados para revisão/resultado, em vez de vários booleanos independentes. Confirmar apenas se existe um plano validado em `reviewing`; capturar a identidade/versão desse plano; invalidar se comando/seleção mudar. O executor revalida o mesmo plano. Não permitir execução concorrente por duplo clique/atalho. Evitar trabalho de disco/IA que bloqueie a main actor.
+
+Atalhos iniciais propostos:
+- Global: ⌥Space configurável; testar conflito.
+- Enter no campo: interpretar/gerar prévia, nunca executar.
+- Setas e Enter na lista: selecionar/abrir opção; respeitar edição do texto e foco.
+- Esc: cancelar revisão ou fechar launcher, conforme estado; durante execução, não fingir cancelamento.
+- ⌘Enter em revisão não destrutiva: confirmar o plano apresentado, se válido. Ignorar repetição.
+- Exclusão/Lixo: confirmação explícita por botão destrutivo com foco acessível; nenhum atalho global de confirmação.
+- ⌘H não deve ser capturado sem verificar conflito com Hide padrão do macOS; escolher outro atalho para histórico se necessário (ex.: ⌘⇧H).
+
+## 6. Animações e mascote (pós-MVP)
+
+Não criar mascote, identidade final ou dependência de animação agora. Reservar ponto de composição opcional no indicador de estado/empty state; não ocupar espaço permanente na lista nem espalhar lógica de marca no núcleo. Manter feedback textual independente.
+
+Fase 1: transições nativas de opacidade/posição de 120–180 ms como ponto de partida, `withAnimation`, `.transition`, `.animation(_:value:)`; usar `symbolEffect` com moderação. Respeitar `accessibilityReduceMotion` e Reduce Transparency. Não atrasar abertura ou confirmação. Indicadores de processamento refletem trabalho real.
+
+Fase 2: mascote original, pequeno e expressivo, com estados visuais `idle`, `thinking`, `success`, `warning` (talvez `listening`). Em idle, ícone estático/discreto; pensando, animação curta/repetição controlada; sucesso, reação breve; erro, expressão e texto informativo sem distração. Nunca comunicar erro/sucesso somente pelo mascote. Começar com assets vetoriais ou SwiftUI Shapes; avaliar Rive ou Lottie apenas se houver necessidade real de animação complexa, após validar suporte/licença/peso e acessibilidade. Desligar movimento repetitivo quando janela fechada.
+
+## 7. Implementação incremental da UI · Native Launcher
+
+1. Criar `LauncherView` estática em uma janela comum, utilizando `#Preview` e dados fictícios. Campo, lista e footer, sem NSPanel, IA, voz, ou acesso a arquivos.
+2. Extrair componentes e tokens somente onde houver repetição. Fazer previews light/dark e listas longa/vazia.
+3. Prototipar a prévia de movimentação com dados fictícios. Usar o mesmo layout para copiar, renomear e enviar ao Lixo à medida que essas ações forem integradas.
+4. Modelar estados e ViewModel; simular transições sem efeitos externos; validar foco, teclado e bloqueio de confirmação duplicada.
+5. Conectar a listagem e a prévia do StogyCore a um fluxo controlado com arquivos fictícios. Na v0.4, conectar interpretação, resolução e confirmação ao pipeline de comandos.
+6. Adicionar MenuBarExtra, NSPanel, NSHostingView e atalho global. Testar reabertura, foco, tela ativa, permissões, Spaces e fullscreen.
+7. Refinar foco, acessibilidade e estados de permissão. Acrescentar histórico, voz e busca avançada nas versões do roadmap.
+
+Critérios de aceitação do launcher: comando com foco ao abrir; teclado e mouse operáveis; tela escura/clara legível; lista extensa rolável sem perder confirmação; preview exibe exatamente a ação e itens aprovados; confirmação não pode ocorrer durante busca, com ambiguidades ou após edição; erro/falha parcial claros; nenhuma operação em preview; nenhuma dependência de IA para previews; nenhuma permissão além do necessário.
+
+## 8. Referências oficiais e de inspiração
+
+- Raycast: https://manual.raycast.com/quickstart | https://manual.raycast.com/keyboard-shortcuts | https://manual.raycast.com/action-panel
+- SwiftUI: https://developer.apple.com/documentation/swiftui
+- Xcode previews: https://developer.apple.com/documentation/swiftui/previews-in-xcode
+- Focus: https://developer.apple.com/documentation/swiftui/focus
+- Menu bar: https://developer.apple.com/documentation/swiftui/building-and-customizing-the-menu-bar-with-swiftui
+- NSPanel: https://developer.apple.com/documentation/appkit/nspanel
+- NSHostingView: https://developer.apple.com/documentation/swiftui/nshostingview
+- Materials: https://developer.apple.com/design/human-interface-guidelines/materials
+- SF Symbols: https://developer.apple.com/design/human-interface-guidelines/sf-symbols
+- SwiftUI animations: https://developer.apple.com/documentation/swiftui/animations
+- Accessibility: https://developer.apple.com/documentation/swiftui/accessible-appearance
+- KeyboardShortcuts: https://github.com/sindresorhus/KeyboardShortcuts
+
+Decisões abertas: cor de marca, ícone/logotipo final, mascote, animações avançadas, medidas ajustadas no Mac real. Os conceitos deste documento não são telas compiladas nem testadas no Xcode. O progresso de implementação é registrado no ROADMAP.md.

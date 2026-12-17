@@ -2,7 +2,17 @@
 
 Stogy é um app nativo para macOS que organiza arquivos de Downloads pelo teclado. Abra o painel sobre o app que estiver usando, encontre um arquivo e mova-o para uma pasta cadastrada.
 
-## Como executar
+## Desenvolvimento do StogyCore
+
+O pacote Swift local contém a listagem de arquivos e a simulação de movimentação. Os testes usam diretórios temporários. A partir da raiz do repositório, execute:
+
+```sh
+xcrun swift test --package-path StogyCore
+```
+
+A prévia recebe o arquivo e uma pasta de destino existente e devolve o caminho proposto. O motor da nova versão está em desenvolvimento. Acompanhe os incrementos no [roadmap](ROADMAP.md) e as entregas no [changelog](CHANGELOG.md).
+
+## Executar o protótipo macOS
 
 O projeto tem como alvo o **macOS 13 ou posterior** e foi compilado com o **Xcode 27.2** em Apple Silicon. A interface usa SwiftUI e AppKit, com acesso aos arquivos controlado pelo App Sandbox.
 
@@ -18,7 +28,7 @@ O projeto tem como alvo o **macOS 13 ou posterior** e foi compilado com o **Xcod
 
 A busca ignora diferenças de maiúsculas e acentos. Quando já existe um arquivo com o mesmo nome no destino, o painel exibe os dados dos dois arquivos. Você pode escolher outra pasta ou, após confirmar, enviar o download ao Lixo.
 
-## Build e testes
+## Build e testes do protótipo
 
 Execute na raiz do projeto. Os testes usam arquivos temporários. O teste do painel também usa uma sessão gráfica do macOS.
 
@@ -40,7 +50,7 @@ xcrun swiftc -swift-version 6 Stogy/Download.swift Stogy/DownloadPicker.swift \
   -o "$stogy_build/PanelSmoke" && "$stogy_build/PanelSmoke"
 ```
 
-## Estado do projeto
+## Histórico do protótipo
 
 O projeto está implementado até a **STG-05**, que trata colisões sem substituir o arquivo do destino. A substituição segura (**STG-06**) e o ensaio final da versão 0.1 (**STG-07**) ainda estão pendentes. O movimento comum ainda precisa validar se o arquivo e a pasta selecionados são os mesmos no momento da operação.
 
