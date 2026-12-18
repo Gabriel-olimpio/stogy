@@ -67,10 +67,15 @@ public struct FileCommand: Equatable, Sendable {
         guard let file = capturedName(1, 2), let target else {
             throw ParseError.invalidSyntax
         }
-        guard Self.isName(file), Self.isName(target) else { throw ParseError.invalidName }
+        try self.init(action: action, filename: String(file), targetName: String(target))
+    }
+
+    public init(action: Action, filename: String, targetName: String) throws {
+        guard Self.isName(filename[...]), Self.isName(targetName[...]),
+              action != .trash || targetName == "Lixo" else { throw ParseError.invalidName }
         self.action = action
-        filename = String(file)
-        targetName = String(target)
+        self.filename = filename
+        self.targetName = targetName
     }
 
     private static func isName(_ value: Substring) -> Bool {

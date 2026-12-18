@@ -1,6 +1,12 @@
 # Changelog do Stogy
 
-## Em desenvolvimento · v0.4
+## Em desenvolvimento · v0.5
+
+- Adicionados pedidos em linguagem natural para copiar um arquivo de Downloads. A cópia exige confirmação da prévia, preserva o original e recusa um destino ocupado.
+
+- Adicionada interpretação de pedidos para mover um arquivo, usando Foundation Models no Mac. A resolução, a prévia e a confirmação continuam no fluxo de movimentação do Stogy.
+
+## v0.4
 
 - Atualizado o visual do launcher em modo claro e escuro, com exemplos clicáveis, prévias em cartões e destaque para a confirmação de envio ao Lixo.
 

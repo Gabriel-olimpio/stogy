@@ -66,6 +66,8 @@ final class FolderPicker: ObservableObject {
     }
 
     enum TransferReview {
+        case interpreting
+        case interpretationFailed(String)
         case resolvingCommand(FileCommand.Action)
         case choosingDestination(name: String, source: Download, action: FileCommand.Action)
         case preparing
@@ -95,19 +97,45 @@ final class FolderPicker: ObservableObject {
         prepareReview(download, in: folder, from: downloadsDirectory, action: .move)
     }
 
+    func interpretCommand(_ text: String, from downloadsDirectory: URL?) {
+        guard beginCommand(text) else { return }
+        transferReview = .interpreting
+        let interpretTransfer = self.interpretTransfer
+        reviewTask = Task { [weak self] in
+            do {
+                let command = try await interpretTransfer(text)
+                try Task.checkCancellation()
+                self?.resolve(command, from: downloadsDirectory)
+            } catch {
+                guard !Task.isCancelled else { return }
+                let message = (error as? NaturalTransferError)?.localizedDescription
+                    ?? "Tente reformular o pedido ou use um dos comandos dos exemplos."
+                self?.transferReview = .interpretationFailed(message)
+            }
+        }
+    }
+
     func resolveCommand(_ text: String, from downloadsDirectory: URL?) {
-        guard screen == .destinations, transferReview == nil, !moving else { return }
-        cancelScan()
-        chosen = nil
-        highlighted = nil
-        unavailable = []
-        commandText = text
+        guard beginCommand(text) else { return }
         guard let command = try? FileCommand(parsing: text) else {
             let example = (FileCommand.action(in: text) ?? .move).example
             transferReview = .failed("Use nomes completos entre aspas, no formato \(example).")
             return
         }
+        resolve(command, from: downloadsDirectory)
+    }
 
+    private func beginCommand(_ text: String) -> Bool {
+        guard screen == .destinations, transferReview == nil, !moving else { return false }
+        cancelScan()
+        chosen = nil
+        highlighted = nil
+        unavailable = []
+        commandText = text
+        return true
+    }
+
+    private func resolve(_ command: FileCommand, from downloadsDirectory: URL?) {
         transferReview = .resolvingCommand(command.action)
         let bases = self.bases
         let work = Task.detached(priority: .userInitiated) { () throws -> CommandResolution in
@@ -330,6 +358,7 @@ final class FolderPicker: ObservableObject {
     private var folders: [DestinationFolder] = []
     private var loadTask: Task<Void, Never>?
     private var reviewTask: Task<Void, Never>?
+    private let interpretTransfer: @Sendable (String) async throws -> FileCommand
 
     init(
         defaults: UserDefaults = .standard,
@@ -337,11 +366,13 @@ final class FolderPicker: ObservableObject {
             directory: URL.applicationSupportDirectory
                 .appendingPathComponent("Stogy/Bookmarks", isDirectory: true)
         ),
+        interpretTransfer: @escaping @Sendable (String) async throws -> FileCommand = NaturalTransferInterpreter.interpret,
         sendToTrash: @escaping @Sendable (TrashPlan, Bool) throws -> URL? = StogyCore.trashFile
     ) {
         self.defaults = defaults
         self.bookmarks = bookmarks
         self.sendToTrash = sendToTrash
+        self.interpretTransfer = interpretTransfer
         bases = FolderBase.load(from: defaults)
         refreshBases()
     }

@@ -64,6 +64,12 @@ Para verificar pelo seletor sem usar arquivos pessoais, crie uma pasta de teste 
 
 Se o Xcode exibir **Missing package product 'StogyCore'**, feche as janelas em que o pacote está aberto separadamente e feche o projeto Stogy. Reabra apenas o `Stogy.xcodeproj`. Você pode acessar o código do pacote pelo navegador do próprio projeto. Se o erro persistir, use **File → Packages → Resolve Package Versions**.
 
+## Pedidos em linguagem natural na v0.5
+
+Digite, por exemplo, `Quero guardar Receita.pdf na pasta Bolos.` ou `Preciso de uma cópia de Receita.pdf na pasta Bolos.` e escolha **Interpretar pedido** ou pressione **⌥Enter**. Informe o nome completo de um arquivo de Downloads e o nome de uma pasta autorizada. O Stogy pede a pasta correta se houver duas com o mesmo nome. Revise os caminhos antes de confirmar com o botão **Mover 1 arquivo**, **Copiar 1 arquivo** ou **⌘Enter**. **Esc** cancela a interpretação ou volta à edição da prévia.
+
+O modelo local da Apple interpreta movimentações e cópias de um arquivo por pedido. A cópia preserva o original e recusa um destino que já tenha um arquivo com o mesmo nome. Com Apple Intelligence indisponível, a busca manual e os comandos escritos abaixo continuam disponíveis.
+
 ## Comandos escritos da v0.4
 
 Abra o launcher com **⌃⌥Espaço**. O painel acompanha a aparência clara ou escura do macOS. Digite um comando ou clique em um exemplo para preencher o campo e editar os nomes antes de revisar.
@@ -126,8 +132,14 @@ xcrun swiftc -swift-version 6 -I "$stogy_products" "$stogy_products/StogyCore.o"
 xcrun swiftc -swift-version 6 -I "$stogy_products" "$stogy_products/StogyCore.o" \
   Stogy/Download.swift Stogy/DownloadPicker.swift \
   Stogy/DestinationFolder.swift Stogy/DownloadMove.swift Stogy/FolderPicker.swift \
-  Stogy/LauncherAppearance.swift Stogy/SearchPanel.swift Stogy/TransferPreviewView.swift Tests/PanelSmoke.swift \
+  Stogy/LauncherAppearance.swift Stogy/NaturalTransferInterpreter.swift Stogy/SearchPanel.swift \
+  Stogy/TransferPreviewView.swift Tests/PanelSmoke.swift \
   -o "$stogy_build/PanelSmoke" && "$stogy_build/PanelSmoke"
+xcrun swiftc -swift-version 6 -I "$stogy_products" "$stogy_products/StogyCore.o" \
+  Stogy/NaturalTransferInterpreter.swift Tests/NaturalTransferSmoke.swift -o "$stogy_build/NaturalTransferSmoke"
+"$stogy_build/NaturalTransferSmoke"
+# Requer que o modelo local da Apple esteja disponível
+"$stogy_build/NaturalTransferSmoke" --with-model
 ```
 
 ## Histórico do protótipo

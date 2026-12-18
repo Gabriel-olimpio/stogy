@@ -7,8 +7,8 @@ O Stogy é um organizador de arquivos local-first para macOS. Cada versão abaix
 | v0.1 · Project Foundation | Pacote Swift StogyCore, Swift Testing e listagem inicial | Concluída |
 | v0.2 · File System Engine | Simulação e operações de arquivo confirmáveis, com testes temporários e PoC de permissões | Em desenvolvimento |
 | v0.3 · Native Launcher | Painel SwiftUI na barra de menus e fluxo controlado de prévia, acessível por atalho | Fluxo de movimentação entregue |
-| v0.4 · Command Pipeline | Interpretar comandos controlados, resolver caminhos, validar, confirmar e executar o plano | Em desenvolvimento |
-| v0.5 · AI Integration | Interpretador estruturado com Foundation Models. Medir precisão e latência com pelo menos 20 pedidos rotulados, incluindo ambiguidades e pedidos inválidos | Planejada |
+| v0.4 · Command Pipeline | Interpretar comandos controlados, resolver caminhos, validar, confirmar e executar o plano | Concluída |
+| v0.5 · AI Integration | Interpretador estruturado com Foundation Models. Medir precisão e latência com pelo menos 20 pedidos rotulados, incluindo ambiguidades e pedidos inválidos | Em desenvolvimento |
 | v0.6 · History & Undo | Histórico local e desfazer as operações suportadas | Planejada |
 | v0.7 · Voice & Advanced Search | Entrada por voz e busca avançada dentro do escopo autorizado | Planejada |
 | v0.8 · Private Beta | Teste em Macs reais, auditoria de permissões e distribuição restrita | Planejada |
@@ -35,6 +35,14 @@ O Stogy é um organizador de arquivos local-first para macOS. Cada versão abaix
 - O launcher aceita o comando escrito de cópia com prévia e confirmação explícita. A prova com App Sandbox verificou que a cópia preserva o original e recusa colisões que surgem após a prévia.
 - O launcher aceita o comando escrito de renomeação e mostra o nome atual e o novo na mesma pasta. A prova com App Sandbox verifica origem substituída, nome ocupado antes ou depois da prévia e renomeação confirmada.
 - O comando escrito de envio ao Lixo revisa um arquivo de Downloads e exige o botão destrutivo para executar. A prova com App Sandbox usou uma pasta temporária como Lixo e verificou cancelamento, rejeição de origem substituída e confirmação explícita.
-- Próximo incremento proposto. Iniciar a interpretação estruturada na v0.5, mantendo a resolução, a prévia e a confirmação no mesmo fluxo.
+
+## Incrementos da v0.5
+
+- O launcher interpreta pedidos para mover um arquivo usando o modelo local da Apple. A busca resolve o nome de Downloads e o destino autorizado, e a prévia usa a confirmação e a revalidação existentes.
+- A medição no macOS 27.2.1 acertou 17 de 20 pedidos fictícios, com mediana de 2,03 s. Interpretou corretamente 7 de 10 pedidos válidos e recusou os 10 pedidos inválidos ou ambíguos. A prova com App Sandbox verificou o modelo local, as pastas homônimas, o limite de autorização e a movimentação após a aprovação.
+
+
+- A interpretação também aceita pedidos de cópia de um arquivo. A prova com App Sandbox verificou cancelamento, escolha entre pastas homônimas e cópia aprovada com preservação da origem. Um destino ocupado depois da prévia manteve seu conteúdo.
+- A avaliação deste incremento acertou 28 de 32 pedidos fictícios, com mediana de 1,88 s. Interpretou 7 de 8 pedidos de cópia e recusou todos os 14 pedidos inválidos ou ambíguos.
 
 O [plano anterior](tasks/plan.md) e seu [checklist](tasks/todo.md) registram o protótipo macOS preservado no repositório.

@@ -35,7 +35,12 @@ struct PanelSmoke {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let bookmarks = FolderBookmarkStore(directory: folder.appendingPathComponent("Bookmarks"))
-        let folderPicker = FolderPicker(defaults: defaults, bookmarks: bookmarks)
+        let folderPicker = FolderPicker(defaults: defaults, bookmarks: bookmarks, interpretTransfer: { text in
+            if text == "Modelo indisponível" { throw NaturalTransferError.unavailable }
+            // Simulate an interpreter that returns a result even after being canceled.
+            try? await Task.sleep(for: .milliseconds(100))
+            return try FileCommand(action: .copy, filename: "Relatório.pdf", targetName: "Receitas")
+        })
         guard let canonicalPath = realpath(folder.path, nil) else { throw POSIXError(.ENOENT) }
         defer { free(canonicalPath) }
         let source = URL(fileURLWithPath: String(cString: canonicalPath), isDirectory: true)
@@ -113,6 +118,38 @@ struct PanelSmoke {
         press("\u{1b}", keyCode: 53, in: panel)
         press("\u{1b}", keyCode: 53, in: panel)
         print("Prévia de renomeação preservou o tamanho do painel")
+
+        panel.show()
+        guard let requestEditor = panel.firstResponder as? NSTextView else {
+            fatalError("Campo sem foco antes da interpretação")
+        }
+        let request = "Preciso de uma cópia de Relatório.pdf na pasta Receitas."
+        requestEditor.insertText(request, replacementRange: NSRange(location: 0, length: 0))
+        press("\r", keyCode: 36, in: panel, modifiers: .option)
+        guard case .interpreting = folderPicker.transferReview else { fatalError("Interpretação não iniciada") }
+        press("\r", keyCode: 36, in: panel, modifiers: .command)
+        press("\u{1b}", keyCode: 53, in: panel)
+        try await Task.sleep(for: .milliseconds(150))
+        precondition(folderPicker.transferReview == nil && folderPicker.screen == .downloads)
+        guard let editedRequest = panel.firstResponder as? NSTextView else {
+            fatalError("Campo sem foco ao cancelar a interpretação")
+        }
+        precondition(editedRequest.string == request)
+        editedRequest.insertText("Modelo indisponível", replacementRange: NSRange(location: 0, length: request.utf16.count))
+        press("\r", keyCode: 36, in: panel, modifiers: .option)
+        let fallbackDeadline = Date().addingTimeInterval(2)
+        while Date() < fallbackDeadline {
+            if case .interpretationFailed = folderPicker.transferReview { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard case .interpretationFailed(let message) = folderPicker.transferReview else {
+            fatalError("O painel não sinalizou a indisponibilidade do modelo")
+        }
+        precondition(message.contains("comandos dos exemplos"))
+        press("\u{1b}", keyCode: 53, in: panel)
+        press("\u{1b}", keyCode: 53, in: panel)
+        precondition(files.fileExists(atPath: source.appendingPathComponent("Relatório.pdf").path))
+        print("Interpretação cancelada, retorno tardio descartado e fallback exibido")
     }
 
     @MainActor
@@ -263,9 +300,10 @@ struct PanelSmoke {
     }
 
     @MainActor
-    static func press(_ characters: String, keyCode: UInt16, in panel: NSPanel) {
+    static func press(_ characters: String, keyCode: UInt16, in panel: NSPanel,
+                      modifiers: NSEvent.ModifierFlags = []) {
         let event = NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
             windowNumber: panel.windowNumber, context: nil,
             characters: characters, charactersIgnoringModifiers: characters,
             isARepeat: false, keyCode: keyCode

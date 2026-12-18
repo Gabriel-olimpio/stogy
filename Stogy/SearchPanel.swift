@@ -54,6 +54,7 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
             selectFolder: { [weak self] in self?.chooseFolder(replacing: $0) },
             goBack: { [weak self] in self?.goBack() },
             advance: { [weak self] in self?.advanceSelection() },
+            interpret: { [weak self] in self?.interpretSelection() },
             confirmTransfer: { [weak self] in self?.folderPicker.confirmReview() },
             confirmTrash: { [weak self] in self?.folderPicker.confirmReview(destructive: true) },
             useExample: { [weak self] in self?.useExample($0) }
@@ -106,6 +107,10 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
                 let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
                 if modifiers == .command {
                     folderPicker.confirmReview()
+                    return
+                }
+                if modifiers == .option {
+                    interpretSelection()
                     return
                 }
                 if case .choosingDestination = folderPicker.transferReview, modifiers.isEmpty {
@@ -177,6 +182,16 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
         if let closingQuote = example[start...].firstIndex(of: "\"") {
             editor.setSelectedRange(NSRange(start..<closingQuote, in: example))
         }
+    }
+
+    private func interpretSelection() {
+        guard folderPicker.screen == .downloads, folderPicker.transferReview == nil, !folderPicker.moving else { return }
+        let text = searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        picker.search(for: text)
+        setScreen(.destinations)
+        makeFirstResponder(nil)
+        folderPicker.interpretCommand(text, from: downloadsDirectory)
     }
 
     private func advanceSelection() {
@@ -484,6 +499,7 @@ private struct SearchContent: View {
     let selectFolder: (UUID?) -> Void
     let goBack: () -> Void
     let advance: () -> Void
+    let interpret: () -> Void
     let confirmTransfer: () -> Void
     let confirmTrash: () -> Void
     let useExample: (FileCommand.Action) -> Void
@@ -543,6 +559,11 @@ private struct SearchContent: View {
 
     @ViewBuilder private var content: some View {
         switch folderPicker.transferReview {
+        case .interpreting:
+            LauncherStatus(title: "Interpretando pedido…", symbol: "sparkles", busy: true)
+        case .interpretationFailed(let message):
+            LauncherStatus(title: "Não foi possível interpretar", detail: message,
+                           symbol: "exclamationmark.circle", tone: .warning)
         case .resolvingCommand(let action):
             let title = action == .rename || action == .trash ? "Localizando arquivo…" : "Localizando arquivo e pasta…"
             LauncherStatus(title: title, symbol: "magnifyingglass", busy: true)
@@ -596,6 +617,13 @@ private struct SearchContent: View {
                 .keyboardShortcut(",", modifiers: .command)
                 .buttonStyle(LauncherButtonStyle())
                 Spacer()
+                Button(action: interpret) {
+                    Label("Interpretar pedido", systemImage: "sparkles")
+                }
+                .buttonStyle(LauncherButtonStyle())
+                .help("Interpretar um pedido para mover ou copiar um arquivo (⌥Enter)")
+                .accessibilityHint("Pressione Option e Enter para interpretar")
+                .disabled(picker.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 let isCommand = FileCommand.action(in: picker.query) != nil
                 Button(isCommand ? "Revisar comando" : "Selecionar arquivo", action: advance)
                     .buttonStyle(LauncherButtonStyle(kind: .primary))
