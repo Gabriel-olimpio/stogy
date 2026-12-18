@@ -49,41 +49,55 @@ O `FolderBookmarkStore` do StogyCore grava cada bookmark em um arquivo por ident
 
 A validação no Mac usou o comando **Abrir** do sistema para entregar uma pasta fictícia ao primeiro processo. Depois de renomear somente essa pasta de teste, o macOS sinalizou o bookmark antigo como obsoleto. O processo seguinte recuperou o acesso com o bookmark renovado.
 
-## Executar o protótipo macOS
+## Executar o launcher macOS
 
-O projeto tem como alvo o **macOS 13 ou posterior** e foi compilado com o **Xcode 27.2** em Apple Silicon. A interface usa SwiftUI e AppKit, com acesso aos arquivos controlado pelo App Sandbox.
+O launcher foi compilado com o **Xcode 27.2** em Apple Silicon. A interface usa SwiftUI e AppKit, com acesso aos arquivos controlado pelo App Sandbox.
 
 1. Abra `Stogy.xcodeproj` no Xcode, selecione o esquema **Stogy** e o destino **My Mac**.
 2. Pressione **⌘R**. O ícone do Stogy aparece na barra de menus.
-3. No menu, abra **Configurar pastas…** e adicione uma pasta-base. A busca inclui essa pasta e suas subpastas. Se uma base cadastrada na versão de leitura pedir acesso de escrita, use **Recadastrar**.
+3. Abra **Configurar pastas…** pelo painel do launcher ou pelo menu da barra de menus. Clique em **Adicionar pasta** e confirme a pasta-base no seletor do macOS.
+4. Encerre e reabra o Stogy. A pasta cadastrada aparece novamente nas configurações e suas subpastas aparecem na busca de destinos. Use **Recadastrar** se a pasta ficar indisponível ou precisar de permissão de escrita. **Remover** retira o cadastro do Stogy e preserva a pasta.
+
+O launcher usa o pacote local StogyCore e guarda os bookmarks no Application Support do contêiner do app. O app reabre o escopo da pasta quando precisa buscar destinos ou executar uma operação. Cadastros anteriores continuam reconhecidos.
+
+Para verificar pelo seletor sem usar arquivos pessoais, crie uma pasta de teste com `mktemp -d "$HOME/StogyLauncherTest.XXXXXXXX"`, crie uma subpasta fictícia e siga os passos acima usando esse caminho. Abra as configurações pela barra de menus para ir direto à seleção de pastas.
+
+Se o Xcode exibir **Missing package product 'StogyCore'**, feche as janelas em que o pacote está aberto separadamente e feche o projeto Stogy. Reabra apenas o `Stogy.xcodeproj`. Você pode acessar o código do pacote pelo navegador do próprio projeto. Se o erro persistir, use **File → Packages → Resolve Package Versions**.
 
 ## Como usar
 
 1. Pressione **⌃⌥Espaço** para abrir o painel. Você também pode abrir pelo menu do Stogy.
 2. Digite parte do nome do arquivo em Downloads, use **↑/↓** para navegar e pressione **Enter** para escolher.
-3. Busque a pasta de destino e confira o caminho exibido. Pressione **Enter** para mover. Use **Esc** para voltar ou fechar o painel.
+3. Escolha uma pasta de destino com **Enter** ou clique em **Revisar movimentação**. O launcher mostra a ação, o arquivo e os caminhos completos de origem e destino.
+4. Use **Esc** ou **Voltar** para descartar a prévia e escolher outro destino. Nesta etapa, o launcher oferece apenas a revisão. A execução fica para o próximo incremento.
 
-A busca ignora diferenças de maiúsculas e acentos. Quando já existe um arquivo com o mesmo nome no destino, o painel exibe os dados dos dois arquivos. Você pode escolher outra pasta ou, após confirmar, enviar o download ao Lixo.
+A busca ignora diferenças de maiúsculas e acentos. Se já existir um arquivo com o mesmo nome no destino, a prévia aponta o conflito e permite voltar para escolher outra pasta.
 
-## Build e testes do protótipo
+A prova com App Sandbox usou uma origem fictícia e uma pasta de destino autorizada por bookmark, ambas temporárias. Ela verificou os caminhos retornados, o cancelamento, a colisão e a preservação do conteúdo dos arquivos.
+
+## Build e testes do launcher
 
 Execute na raiz do projeto. Os testes usam arquivos temporários. O teste do painel também usa uma sessão gráfica do macOS.
 
 ```sh
 stogy_build=$(mktemp -d)
 xcodebuild -project Stogy.xcodeproj -scheme Stogy -destination 'platform=macOS' \
-  -derivedDataPath "$stogy_build" build
+  -configuration Debug -derivedDataPath "$stogy_build" build
+stogy_products="$stogy_build/Build/Products/Debug"
 
 xcrun swiftc -swift-version 6 Stogy/Download.swift Tests/DownloadsSmoke.swift \
   -o "$stogy_build/DownloadsSmoke" && "$stogy_build/DownloadsSmoke"
-xcrun swiftc -swift-version 6 Stogy/DestinationFolder.swift Tests/DestinationsSmoke.swift \
+xcrun swiftc -swift-version 6 -I "$stogy_products" "$stogy_products/StogyCore.o" \
+  Stogy/DestinationFolder.swift Tests/DestinationsSmoke.swift \
   -o "$stogy_build/DestinationsSmoke" && "$stogy_build/DestinationsSmoke"
-xcrun swiftc -swift-version 6 Stogy/Download.swift Stogy/DestinationFolder.swift \
+xcrun swiftc -swift-version 6 -I "$stogy_products" "$stogy_products/StogyCore.o" \
+  Stogy/Download.swift Stogy/DestinationFolder.swift \
   Stogy/DownloadMove.swift Tests/MoveSmoke.swift \
   -o "$stogy_build/MoveSmoke" && "$stogy_build/MoveSmoke"
-xcrun swiftc -swift-version 6 Stogy/Download.swift Stogy/DownloadPicker.swift \
+xcrun swiftc -swift-version 6 -I "$stogy_products" "$stogy_products/StogyCore.o" \
+  Stogy/Download.swift Stogy/DownloadPicker.swift \
   Stogy/DestinationFolder.swift Stogy/DownloadMove.swift Stogy/FolderPicker.swift \
-  Stogy/SearchPanel.swift Tests/PanelSmoke.swift \
+  Stogy/SearchPanel.swift Stogy/MovePreviewView.swift Tests/PanelSmoke.swift \
   -o "$stogy_build/PanelSmoke" && "$stogy_build/PanelSmoke"
 ```
 

@@ -1,6 +1,13 @@
 # Changelog do Stogy
 
-## Em desenvolvimento · v0.2
+## Em desenvolvimento · v0.3
+
+- A seleção de arquivo e destino no launcher agora abre a prévia do StogyCore com caminhos completos e ação de voltar. A prévia valida a origem e o destino em diretórios autorizados independentes e sinaliza colisões sem alterar arquivos.
+
+- O launcher permite cadastrar, recadastrar e remover pastas autorizadas pelo seletor do macOS. O StogyCore salva as novas autorizações no contêiner do app e recupera o acesso após a reabertura.
+- O App Sandbox foi validado em dois processos com arquivos fictícios. A pasta selecionada e suas subpastas ficaram disponíveis durante o escopo, e a pasta de controle permaneceu bloqueada.
+
+## v0.2
 
 - Adicionado o armazenamento de bookmarks com escopo de segurança no StogyCore. Ao reabrir a pasta, o núcleo confere sua identidade e renova a permissão persistida quando o macOS sinaliza um bookmark obsoleto.
 - A PoC com App Sandbox guarda a autorização da pasta temporária em um processo e verifica o acesso restaurado em outro processo do mesmo app assinado.

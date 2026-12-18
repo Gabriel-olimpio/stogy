@@ -6,7 +6,7 @@ O Stogy é um organizador de arquivos local-first para macOS. Cada versão abaix
 | --- | --- | --- |
 | v0.1 · Project Foundation | Pacote Swift StogyCore, Swift Testing e listagem inicial | Concluída |
 | v0.2 · File System Engine | Simulação e operações de arquivo confirmáveis, com testes temporários e PoC de permissões | Em desenvolvimento |
-| v0.3 · Native Launcher | Painel SwiftUI na barra de menus e fluxo controlado de prévia, acessível por atalho | Planejada |
+| v0.3 · Native Launcher | Painel SwiftUI na barra de menus e fluxo controlado de prévia, acessível por atalho | Em desenvolvimento |
 | v0.4 · Command Pipeline | Interpretar comandos controlados, resolver caminhos, validar, confirmar e executar o plano | Planejada |
 | v0.5 · AI Integration | Interpretador estruturado com Foundation Models. Medir precisão e latência com pelo menos 20 pedidos rotulados, incluindo ambiguidades e pedidos inválidos | Planejada |
 | v0.6 · History & Undo | Histórico local e desfazer as operações suportadas | Planejada |
@@ -23,6 +23,10 @@ O Stogy é um organizador de arquivos local-first para macOS. Cada versão abaix
 - Renomeação aprovada implementada no StogyCore. Valida o novo nome, revalida a origem e a pasta e preserva entradas ocupadas. Aguardando validação do usuário.
 - Envio aprovado ao Lixo implementado no StogyCore para um arquivo por vez. Testes com Lixo simulado em diretórios temporários verificam aprovação, revalidação e recuperação. Aguardando validação do usuário.
 - Persistência de acesso a pastas autorizadas implementada no StogyCore. Validados no Mac a reabertura do app com App Sandbox, o acesso de leitura e escrita durante o escopo e o bloqueio fora dele.
-- Próximo incremento proposto. Iniciar o launcher nativo da v0.3 e ligar a seleção de pastas ao armazenamento de bookmarks.
+## Incrementos da v0.3
+
+- O launcher abre a seleção nativa de pastas e persiste as autorizações com o StogyCore. A prova assinada com App Sandbox confirmou cadastro, reabertura em outro processo, listagem de subpastas, bloqueio fora do escopo e remoção do cadastro em pastas fictícias.
+- O launcher prepara a revisão de movimentação de um arquivo pelo StogyCore. Exibe os caminhos completos, trata destinos ocupados e descarta a prévia ao voltar. A prova assinada com App Sandbox preservou os arquivos fictícios e manteve a pasta de controle bloqueada.
+- Próximo incremento proposto. Executar o plano apresentado após confirmação explícita e revalidação pelo StogyCore.
 
 O [plano anterior](tasks/plan.md) e seu [checklist](tasks/todo.md) registram o protótipo macOS preservado no repositório.
