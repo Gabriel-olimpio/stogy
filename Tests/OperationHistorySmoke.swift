@@ -27,11 +27,12 @@ struct OperationHistorySmoke {
         }
 
         let storeURL = root.appending(path: "History.store")
-        let history = OperationHistory(fileURL: storeURL)
         let suite = "dev.stogy.history-tests.\(UUID())"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let bookmarks = FolderBookmarkStore(directory: root.appending(path: "Bookmarks"))
+        let history = OperationHistory(fileURL: storeURL, bookmarks: bookmarks, defaults: defaults,
+                                       downloadsDirectory: downloads)
         let picker = FolderPicker(defaults: defaults, bookmarks: bookmarks, history: history,
                                   sendToTrash: { plan, approved in
             precondition(approved)
@@ -90,12 +91,15 @@ struct OperationHistorySmoke {
             precondition(records.count == index + 1)
             let latest = records[0]
             precondition(latest.action == action && latest.sourcePath == source.path && latest.destinationPath == target.path)
+            precondition(latest.canUndoMove == (action == .move))
             try check(Data(contentsOf: target) == contents)
             precondition(files.fileExists(atPath: source.path) == (action == .copy))
             picker.cancelReview()
         }
 
-        let reopened = try OperationHistory(fileURL: storeURL).open()
+        let reopenedHistory = OperationHistory(fileURL: storeURL, bookmarks: bookmarks, defaults: defaults,
+                                               downloadsDirectory: downloads)
+        let reopened = try reopenedHistory.open()
         let persisted = try reopened.mainContext.fetch(
             FetchDescriptor(sortBy: [SortDescriptor(\OperationHistoryEntry.completedAt, order: .reverse)])
         )
@@ -105,7 +109,39 @@ struct OperationHistorySmoke {
         blockedStore.record(action: .rename, source: downloads.appending(path: "falha.txt"), destination: nil)
         precondition(blockedStore.hasUnrecordedOperations)
         try check(entries().count == cases.count)
-        print("Histórico local: quatro ações, ordem, persistência, cancelamento, colisão e falha separada de gravação.")
+        let moved = persisted[3]
+        let source = destination.appending(path: "mover.txt")
+        let target = downloads.appending(path: "mover.txt")
+        let preview = try await reopenedHistory.prepareUndo(for: moved)
+        precondition(preview.move.source == source && preview.move.destination == target)
+        do {
+            try await reopenedHistory.undo(preview, for: moved, approved: false)
+            preconditionFailure("Desfazer executou sem confirmação.")
+        } catch MoveError.approvalRequired {
+        }
+        precondition(files.fileExists(atPath: source.path) && !files.fileExists(atPath: target.path))
+        let baseID = picker.bases[0].id
+        try bookmarks.remove(baseID)
+        do {
+            try await reopenedHistory.undo(preview, for: moved, approved: true)
+            preconditionFailure("Desfazer executou com o acesso revogado.")
+        } catch let error as CocoaError where error.code == .fileWriteNoPermission {
+        }
+        precondition(moved.canUndoMove && !files.fileExists(atPath: target.path))
+        try bookmarks.save(destination, as: baseID)
+        try await reopenedHistory.undo(preview, for: moved, approved: true)
+        try check(Data(contentsOf: target) == contents)
+        precondition(!files.fileExists(atPath: source.path) && moved.undoneAt != nil)
+        precondition(!moved.canUndoMove)
+        do {
+            try await reopenedHistory.undo(preview, for: moved, approved: true)
+            preconditionFailure("A movimentação foi desfeita duas vezes.")
+        } catch MoveError.approvalRequired {
+        }
+        let reloaded = try OperationHistory(fileURL: storeURL).open()
+        let finalEntries = try reloaded.mainContext.fetch(FetchDescriptor<OperationHistoryEntry>())
+        precondition(finalEntries.count == cases.count && finalEntries.first { $0.action == .move }?.undoneAt != nil)
+        print("Histórico local: quatro ações, ordem, persistência, cancelamento, colisão, falha de gravação e desfazer aprovado após reabertura.")
     }
 
     static func check(_ condition: Bool, file: StaticString = #fileID, line: UInt = #line) {

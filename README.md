@@ -123,6 +123,12 @@ Abra **Histórico…** pelo menu do Stogy na barra de menus. A lista mostra as o
 
 O SwiftData grava a ação, a data e os caminhos no contêiner local do Stogy, sem sincronização com o iCloud. O histórico começa a ser preenchido a partir deste incremento.
 
+### Desfazer uma movimentação
+
+Expanda uma movimentação no **Histórico…** e clique em **Desfazer movimentação**. A prévia mostra o caminho atual e o caminho original. Confirme com **Devolver arquivo**. O arquivo e as pastas são revalidados, e um nome ocupado impede a volta. A operação original fica marcada como **Movimentação desfeita**.
+
+A opção aparece nas novas movimentações que guardaram a identidade do arquivo e das pastas. Os registros anteriores continuam disponíveis para consulta.
+
 ## Build e testes do launcher
 
 Execute na raiz do projeto. Os testes usam arquivos temporários. O teste do painel também usa uma sessão gráfica do macOS.

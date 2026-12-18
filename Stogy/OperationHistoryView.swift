@@ -10,7 +10,7 @@ struct OperationHistoryView: View {
     var body: some View {
         VStack(spacing: 0) {
             if history.hasUnrecordedOperations {
-                Label("Uma ou mais operações concluídas ficaram fora do histórico.", systemImage: "exclamationmark.triangle")
+                Label("Algumas alterações não puderam ser salvas no histórico.", systemImage: "exclamationmark.triangle")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -19,7 +19,7 @@ struct OperationHistoryView: View {
             }
             Group {
                 if let container {
-                    OperationHistoryList().modelContainer(container)
+                    OperationHistoryList(history: history).modelContainer(container)
                 } else if failedToOpen {
                     ContentUnavailableView {
                         Label("Histórico indisponível", systemImage: "exclamationmark.triangle")
@@ -47,6 +47,8 @@ struct OperationHistoryView: View {
 }
 
 private struct OperationHistoryList: View {
+    let history: OperationHistory
+    @State private var undoEntry: OperationHistoryEntry?
     @Query(sort: \OperationHistoryEntry.completedAt, order: .reverse) private var entries: [OperationHistoryEntry]
 
     var body: some View {
@@ -56,15 +58,19 @@ private struct OperationHistoryList: View {
             ContentUnavailableView("Nenhuma operação concluída", systemImage: "clock.arrow.circlepath")
         } else {
             List(entries) { entry in
-                OperationHistoryRow(entry: entry)
+                OperationHistoryRow(entry: entry) { undoEntry = entry }
             }
             .listStyle(.inset)
+            .sheet(item: $undoEntry) { entry in
+                UndoMoveReview(history: history, entry: entry)
+            }
         }
     }
 }
 
 private struct OperationHistoryRow: View {
     let entry: OperationHistoryEntry
+    let reviewUndo: () -> Void
 
     var body: some View {
         DisclosureGroup {
@@ -75,6 +81,13 @@ private struct OperationHistoryRow: View {
                 } else if entry.action == .trash {
                     location("Destino", path: "Lixo")
                 }
+                if entry.canUndoMove {
+                    Button("Desfazer movimentação", action: reviewUndo)
+                } else if entry.action == .move, entry.undoneAt == nil {
+                    Text("Desfazer indisponível para esta movimentação.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
             .padding(.vertical, 6)
         } label: {
@@ -84,7 +97,7 @@ private struct OperationHistoryRow: View {
                     Text(URL(fileURLWithPath: entry.sourcePath).lastPathComponent)
                         .font(.headline)
                         .lineLimit(2)
-                    Text(entry.action?.resultTitle ?? "Operação concluída")
+                    Text(entry.undoneAt != nil ? "Movimentação desfeita" : entry.action?.resultTitle ?? "Operação concluída")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

@@ -53,5 +53,7 @@ O Stogy é um organizador de arquivos local-first para macOS. Cada versão abaix
 
 - O launcher registra movimentação, cópia, renomeação e envio ao Lixo concluídos em um banco SwiftData local. O menu da barra de menus abre a consulta por data e hora, com caminhos por arquivo.
 - O teste com arquivos fictícios verificou que cancelamento, falha de execução e confirmação repetida não geram entradas indevidas. A prova com App Sandbox reabriu o mesmo banco em outro processo e apresentou os quatro registros na janela de histórico.
+- Uma movimentação com recibo pode ser desfeita no histórico. A prévia inverte os caminhos e a confirmação revalida arquivo, pastas e autorização. O histórico marca a operação como desfeita depois de devolver o arquivo sem sobrescrever.
+- Com arquivos fictícios, foram verificados o bloqueio antes da confirmação, a troca do arquivo ou da pasta original, o nome ocupado após a prévia e o acesso revogado. A prova com App Sandbox devolveu o arquivo em outro processo usando o bookmark salvo. Um banco da versão anterior abriu com o registro intacto.
 
 O [plano anterior](tasks/plan.md) e seu [checklist](tasks/todo.md) registram o protótipo macOS preservado no repositório.

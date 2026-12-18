@@ -33,6 +33,45 @@ public func moveFile(_ plan: MovePlan, approved: Bool, withinDestination authori
     return try moveFile(plan, approved: approved)
 }
 
+/// Identifies a completed move, including the state of the file after publication.
+public struct MoveReceipt: Codable, Sendable {
+    public let source: URL
+    public let destination: URL
+    fileprivate let previous: TransferSnapshot
+    fileprivate let movedFile: FileVersion
+}
+
+public func moveFileRecordingReceipt(
+    _ plan: MovePlan, approved: Bool, withinDestination authorizedDirectory: URL
+) throws -> (destination: URL, receipt: MoveReceipt?) {
+    guard approved else { throw MoveError.approvalRequired }
+    try plan.transfer.requireDestinationAuthorization(at: authorizedDirectory)
+    let receipt = try plan.transfer.renameAfterApproval(approved) { handles in
+        plan.transfer.receipt(in: handles)
+    }
+    return (plan.destination, receipt)
+}
+
+/// Prepares a new move that reverses a completed one under the current authorizations.
+public func prepareUndoMove(
+    _ receipt: MoveReceipt, withinSource sourceRoot: URL, withinDestination destinationRoot: URL
+) throws -> MovePlan {
+    let reverse = try FileTransferPlan(
+        from: receipt.destination, into: receipt.source.deletingLastPathComponent(),
+        within: sourceRoot, destinationRoot: destinationRoot, newName: receipt.source.lastPathComponent
+    )
+    try reverse.requireReverse(of: receipt)
+    return MovePlan(transfer: reverse)
+}
+
+public func undoMove(
+    _ plan: MovePlan, approved: Bool, withinSource sourceRoot: URL, withinDestination destinationRoot: URL
+) throws -> URL {
+    guard approved else { throw MoveError.approvalRequired }
+    try plan.transfer.requireSourceAuthorization(at: sourceRoot)
+    return try moveFile(plan, approved: approved, withinDestination: destinationRoot)
+}
+
 struct FileTransferPlan: Sendable {
     let source: URL
     let destination: URL
@@ -73,13 +112,39 @@ struct FileTransferPlan: Sendable {
         }
     }
 
+    func requireSourceAuthorization(at directory: URL) throws {
+        guard directory.isFileURL, paths.root.path.utf8.elementsEqual(directory.path.utf8) else {
+            throw MoveError.outsideAuthorizedDirectory
+        }
+    }
+
     func renameAfterApproval(_ approved: Bool) throws -> URL {
+        try renameAfterApproval(approved) { _ in destination }
+    }
+
+    func renameAfterApproval<Result>(
+        _ approved: Bool, then result: (TransferDirectories) -> Result
+    ) throws -> Result {
         guard approved else { throw MoveError.approvalRequired }
 
         return try withRevalidatedDirectories { handles in
             try handles.publishExclusively(from: handles.source, named: filename, as: destinationFilename)
-            return destination
+            return result(handles)
         }
+    }
+
+    func receipt(in handles: TransferDirectories) -> MoveReceipt? {
+        guard let movedFile = try? FileVersion.read(named: destinationFilename, in: handles.destination),
+              movedFile.matchesAfterRename(snapshot.source) else { return nil }
+        return MoveReceipt(source: source, destination: destination, previous: snapshot, movedFile: movedFile)
+    }
+
+    func requireReverse(of receipt: MoveReceipt) throws {
+        guard snapshot.root == receipt.previous.destinationRoot,
+              snapshot.sourceParent == receipt.previous.destinationParent,
+              snapshot.source == receipt.movedFile else { throw MoveError.sourceChanged }
+        guard snapshot.destinationRoot == receipt.previous.root,
+              snapshot.destinationParent == receipt.previous.sourceParent else { throw MoveError.destinationChanged }
     }
 
     func withRevalidatedDirectories<Result>(_ body: (TransferDirectories) throws -> Result) throws -> Result {
@@ -227,7 +292,7 @@ func renameExclusively(from directory: Int32, named name: String, into destinati
     }
 }
 
-struct TransferSnapshot: Sendable {
+struct TransferSnapshot: Codable, Sendable {
     let root: FileIdentity
     let sourceParent: FileIdentity
     let destinationRoot: FileIdentity
@@ -235,7 +300,7 @@ struct TransferSnapshot: Sendable {
     let source: FileVersion
 }
 
-struct FileVersion: Equatable, Sendable {
+struct FileVersion: Codable, Equatable, Sendable {
     let identity: FileIdentity
     let changeSeconds: Int
     let changeNanoseconds: Int
@@ -270,7 +335,7 @@ struct FileVersion: Equatable, Sendable {
     }
 }
 
-struct FileIdentity: Equatable, Sendable {
+struct FileIdentity: Codable, Equatable, Sendable {
     let device: dev_t
     let inode: ino_t
     let birthSeconds: Int

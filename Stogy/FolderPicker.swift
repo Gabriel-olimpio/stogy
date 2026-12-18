@@ -31,32 +31,33 @@ final class FolderPicker: ObservableObject {
             }
         }
 
-        func execute(using bases: [FolderBase], sendToTrash: (TrashPlan, Bool) throws -> URL?) throws -> URL? {
+        func execute(
+            using bases: [FolderBase], sendToTrash: (TrashPlan, Bool) throws -> URL?
+        ) throws -> (destination: URL?, moveUndo: HistoryMoveUndo?) {
             switch self {
             case .move(let plan, let baseID):
                 try withDestinationScope(in: bases, id: baseID) {
-                    try moveFile(plan, approved: true, withinDestination: $0)
+                    let result = try moveFileRecordingReceipt(plan, approved: true, withinDestination: $0)
+                    return (result.destination, result.receipt.map { HistoryMoveUndo(receipt: $0, baseID: baseID) })
                 }
             case .copy(let plan, let baseID):
-                try withDestinationScope(in: bases, id: baseID) {
+                (try withDestinationScope(in: bases, id: baseID) {
                     try copyFile(plan, approved: true, withinDestination: $0)
-                }
+                }, nil)
             case .rename(let plan):
-                try renameFile(plan, approved: true)
+                (try renameFile(plan, approved: true), nil)
             case .trash(let plan):
-                try sendToTrash(plan, true)
+                (try sendToTrash(plan, true), nil)
             }
         }
 
-        private func withDestinationScope(
-            in bases: [FolderBase], id: UUID, _ operation: (URL) throws -> URL
-        ) throws -> URL {
+        private func withDestinationScope<Result>(
+            in bases: [FolderBase], id: UUID, _ operation: (URL) throws -> Result
+        ) throws -> Result {
             guard let base = bases.first(where: { $0.id == id }), base.allowsWriting else {
                 throw CommandLookupError.destinationNeedsWriteAccess
             }
-            let root = try base.openScope()
-            defer { root.stopAccessingSecurityScopedResource() }
-            return try operation(root)
+            return try base.withAccess(operation)
         }
     }
 
@@ -240,9 +241,10 @@ final class FolderPicker: ObservableObject {
         let sendToTrash = self.sendToTrash
         runFileOperation({ try plan.execute(using: bases, sendToTrash: sendToTrash) }) { result in
             switch result {
-            case .success(let destination):
-                self.history?.record(action: plan.action, source: plan.paths.source, destination: destination)
-                self.transferReview = .completed(destination, plan.action)
+            case .success(let completed):
+                self.history?.record(action: plan.action, source: plan.paths.source,
+                                     destination: completed.destination, moveUndo: completed.moveUndo)
+                self.transferReview = .completed(completed.destination, plan.action)
             case .failure(let error):
                 self.transferReview = .failed(Self.transferMessage(for: error, action: plan.action, fallback: "Não foi possível concluir a operação."))
             }
@@ -365,10 +367,7 @@ final class FolderPicker: ObservableObject {
 
     init(
         defaults: UserDefaults = .standard,
-        bookmarks: FolderBookmarkStore = FolderBookmarkStore(
-            directory: URL.applicationSupportDirectory
-                .appendingPathComponent("Stogy/Bookmarks", isDirectory: true)
-        ),
+        bookmarks: FolderBookmarkStore = .stogy,
         history: OperationHistory? = nil,
         interpretTransfer: @escaping @Sendable (String) async throws -> FileCommand = NaturalTransferInterpreter.interpret,
         sendToTrash: @escaping @Sendable (TrashPlan, Bool) throws -> URL? = StogyCore.trashFile
@@ -418,13 +417,7 @@ final class FolderPicker: ObservableObject {
 
     private func refreshBases() {
         do {
-            let saved = try bookmarks.savedFolders().map { folder in
-                FolderBase(id: folder.id, path: folder.path ?? "Pasta sem identificação",
-                           bookmark: nil, writable: true, store: bookmarks)
-            }
-            let ids = Set(saved.map(\.id))
-            bases = (saved + FolderBase.load(from: defaults).filter { !ids.contains($0.id) })
-                .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+            bases = try FolderBase.loadRegistered(from: defaults, bookmarks: bookmarks)
             settingsError = nil
         } catch {
             settingsError = "Não foi possível carregar as pastas cadastradas."

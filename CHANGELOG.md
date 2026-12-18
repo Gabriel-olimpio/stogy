@@ -2,6 +2,8 @@
 
 ## Em desenvolvimento · v0.6
 
+- Adicionado o desfazer de movimentações pelo histórico, com prévia, confirmação e revalidação da identidade e das autorizações. A devolução recusa nomes ocupados.
+
 - Adicionado o histórico local das operações concluídas, com data, ação e caminhos consultáveis em uma janela acessível pela barra de menus.
 
 ## v0.5

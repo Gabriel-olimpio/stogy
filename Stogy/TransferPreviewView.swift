@@ -5,6 +5,7 @@ struct TransferPreviewView: View {
     let action: FileCommand.Action
     let source: URL
     let destination: URL?
+    var title: String? = nil
 
     var body: some View {
         ScrollView {
@@ -12,7 +13,7 @@ struct TransferPreviewView: View {
                 HStack(spacing: 10) {
                     LauncherGlyph(symbol: action.launcherSymbol, tone: action == .trash ? .destructive : .accent,
                                   size: 38)
-                    Text(action == .trash ? "Enviar 1 arquivo ao Lixo?" : action.confirmationTitle)
+                    Text(title ?? (action == .trash ? "Enviar 1 arquivo ao Lixo?" : action.confirmationTitle))
                         .font(.system(size: 18, weight: .semibold))
                         .accessibilityAddTraits(.isHeader)
                 }

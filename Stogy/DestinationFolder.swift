@@ -1,6 +1,12 @@
 import Foundation
 import StogyCore
 
+extension FolderBookmarkStore {
+    static let stogy = FolderBookmarkStore(
+        directory: URL.applicationSupportDirectory.appendingPathComponent("Stogy/Bookmarks", isDirectory: true)
+    )
+}
+
 struct FolderBase: Codable, Equatable, Identifiable, Sendable {
     let id: UUID
     let path: String
@@ -25,6 +31,22 @@ struct FolderBase: Codable, Equatable, Identifiable, Sendable {
             throw CocoaError(.fileReadNoPermission)
         }
         return url
+    }
+
+    func withAccess<Result>(_ work: (URL) throws -> Result) throws -> Result {
+        let root = try openScope()
+        defer { root.stopAccessingSecurityScopedResource() }
+        return try work(root)
+    }
+
+    static func loadRegistered(from defaults: UserDefaults, bookmarks: FolderBookmarkStore) throws -> [FolderBase] {
+        let saved = try bookmarks.savedFolders().map { folder in
+            FolderBase(id: folder.id, path: folder.path ?? "Pasta sem identificação",
+                       bookmark: nil, writable: true, store: bookmarks)
+        }
+        let ids = Set(saved.map(\.id))
+        return (saved + load(from: defaults).filter { !ids.contains($0.id) })
+            .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
     }
 
     private static let defaultsKey = "destinationFolderBases"

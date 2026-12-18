@@ -108,7 +108,7 @@ Sucesso: “4 arquivos movidos”, destino, botão fechar, opção desfazer apen
 
 ### 3.7 History / Settings
 
-O histórico abre em uma janela própria a partir da barra de menus. A lista ordena as operações concluídas por data e hora, da mais recente à mais antiga. Cada linha mostra a ação, a quantidade e o resultado. Expanda a linha para consultar os caminhos por arquivo. Desfazer fica para um incremento posterior. Settings: atalho configurável, pastas autorizadas, aparência (sistema por padrão), voz e preferências de privacidade. Evitar informações sensíveis em previews, logs e fixtures.
+O histórico abre em uma janela própria a partir da barra de menus. A lista ordena as operações concluídas por data e hora, da mais recente à mais antiga. Cada linha mostra a ação, a quantidade e o resultado. Expanda a linha para consultar os caminhos por arquivo. Nas movimentações com dados de revalidação, ofereça **Desfazer movimentação** nos detalhes. Abra uma prévia separada com o caminho atual e o original. Exija o botão **Devolver arquivo** e marque a movimentação como desfeita após a execução. Settings: atalho configurável, pastas autorizadas, aparência (sistema por padrão), voz e preferências de privacidade. Evitar informações sensíveis em previews, logs e fixtures.
 
 ## 4. Implementação em SwiftUI e AppKit
 
