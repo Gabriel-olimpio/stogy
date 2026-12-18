@@ -1,20 +1,35 @@
 import Darwin
 import Foundation
 
-struct CopyPlan {
+public struct CopyPlan: Sendable {
     fileprivate let transfer: FileTransferPlan
 
-    var source: URL { transfer.source }
-    var destination: URL { transfer.destination }
+    public var source: URL { transfer.source }
+    public var destination: URL { transfer.destination }
 }
 
-enum CopyError: Error, Equatable {
+public enum CopyError: Error, Equatable {
     case stagingFileChanged
     case stagingCleanupFailed(URL)
 }
 
 func prepareCopy(from source: URL, into directory: URL, within authorizedDirectory: URL) throws -> CopyPlan {
     CopyPlan(transfer: try FileTransferPlan(from: source, into: directory, within: authorizedDirectory))
+}
+
+/// Prepares a copy between independently authorized, canonical directories.
+public func prepareCopy(
+    from source: URL, into directory: URL, withinSource sourceRoot: URL, withinDestination destinationRoot: URL
+) throws -> CopyPlan {
+    CopyPlan(transfer: try FileTransferPlan(from: source, into: directory, within: sourceRoot,
+                                            destinationRoot: destinationRoot))
+}
+
+/// Copies the reviewed file while the destination authorization is active.
+public func copyFile(_ plan: CopyPlan, approved: Bool, withinDestination authorizedDirectory: URL) throws -> URL {
+    guard approved else { throw MoveError.approvalRequired }
+    try plan.transfer.requireDestinationAuthorization(at: authorizedDirectory)
+    return try copyFile(plan, approved: approved)
 }
 
 /// Stages a complete copy in the destination directory before publishing it exclusively.

@@ -7,13 +7,39 @@ final class FolderPicker: ObservableObject {
         case downloads, destinations, settings
     }
 
-    enum MoveReview {
+    enum ReviewedTransfer: Sendable {
+        case move(MovePlan)
+        case copy(CopyPlan)
+
+        var action: FileCommand.Action {
+            switch self {
+            case .move: .move
+            case .copy: .copy
+            }
+        }
+
+        var paths: (source: URL, destination: URL) {
+            switch self {
+            case .move(let plan): (plan.source, plan.destination)
+            case .copy(let plan): (plan.source, plan.destination)
+            }
+        }
+
+        func execute(within destinationRoot: URL) throws -> URL {
+            switch self {
+            case .move(let plan): try moveFile(plan, approved: true, withinDestination: destinationRoot)
+            case .copy(let plan): try copyFile(plan, approved: true, withinDestination: destinationRoot)
+            }
+        }
+    }
+
+    enum TransferReview {
         case resolvingCommand
-        case choosingDestination(name: String, source: Download)
+        case choosingDestination(name: String, source: Download, action: FileCommand.Action)
         case preparing
-        case ready(MovePlan, baseID: UUID)
-        case executing
-        case completed(URL)
+        case ready(ReviewedTransfer, baseID: UUID)
+        case executing(FileCommand.Action)
+        case completed(URL, FileCommand.Action)
         case failed(String)
     }
 
@@ -27,29 +53,30 @@ final class FolderPicker: ObservableObject {
     @Published var settingsError: String?
     @Published var moveError: String?
     @Published private(set) var moving = false
-    @Published private(set) var moveReview: MoveReview?
+    @Published private(set) var transferReview: TransferReview?
     @Published private(set) var commandText: String?
 
     var needsWriteAccess: Bool { bases.contains { !$0.allowsWriting } }
 
     func reviewMove(_ download: Download, from downloadsDirectory: URL?) {
-        guard screen == .destinations, moveReview == nil, !loading, !moving, let folder = chosen else { return }
-        prepareReview(download, in: folder, from: downloadsDirectory)
+        guard screen == .destinations, transferReview == nil, !loading, !moving, let folder = chosen else { return }
+        prepareReview(download, in: folder, from: downloadsDirectory, action: .move)
     }
 
-    func resolveMoveCommand(_ text: String, from downloadsDirectory: URL?) {
-        guard screen == .destinations, moveReview == nil, !moving else { return }
+    func resolveCommand(_ text: String, from downloadsDirectory: URL?) {
+        guard screen == .destinations, transferReview == nil, !moving else { return }
         cancelScan()
         chosen = nil
         highlighted = nil
         unavailable = []
         commandText = text
-        guard let command = try? MoveCommand(parsing: text) else {
-            moveReview = .failed("Use nomes completos entre aspas, no formato \(MoveCommand.example).")
+        guard let command = try? FileCommand(parsing: text) else {
+            let example = (FileCommand.action(in: text) ?? .move).example
+            transferReview = .failed("Use nomes completos entre aspas, no formato \(example).")
             return
         }
 
-        moveReview = .resolvingCommand
+        transferReview = .resolvingCommand
         let bases = self.bases
         let work = Task.detached(priority: .userInitiated) {
             let files = try Download.list(in: downloadsDirectory).filter { $0.name == command.filename }
@@ -67,21 +94,21 @@ final class FolderPicker: ObservableObject {
             case .success(let (file, destinations, unavailable)):
                 self.unavailable = unavailable
                 if destinations.count == 1, let folder = destinations.first {
-                    prepareReview(file, in: folder, from: downloadsDirectory)
+                    prepareReview(file, in: folder, from: downloadsDirectory, action: command.action)
                 } else {
                     matches = destinations
-                    moveReview = .choosingDestination(name: command.folderName, source: file)
+                    transferReview = .choosingDestination(name: command.folderName, source: file, action: command.action)
                 }
             case .failure(let error):
-                moveReview = .failed(Self.moveMessage(for: error, fallback: "Não foi possível localizar o arquivo e a pasta."))
+                transferReview = .failed(Self.transferMessage(for: error, fallback: "Não foi possível localizar o arquivo e a pasta."))
             }
         }
     }
 
     func reviewCommandDestination(from downloadsDirectory: URL?) {
-        guard case .choosingDestination(_, let source) = moveReview,
+        guard case .choosingDestination(_, let source, let action) = transferReview,
               let folder = matches.first(where: { $0.id == highlighted }) else { return }
-        prepareReview(source, in: folder, from: downloadsDirectory)
+        prepareReview(source, in: folder, from: downloadsDirectory, action: action)
     }
 
     private enum CommandLookupError: Error {
@@ -90,50 +117,58 @@ final class FolderPicker: ObservableObject {
         case missingDestination
     }
 
-    private func prepareReview(_ download: Download, in folder: DestinationFolder, from downloadsDirectory: URL?) {
+    private func prepareReview(
+        _ download: Download, in folder: DestinationFolder, from downloadsDirectory: URL?, action: FileCommand.Action
+    ) {
         chosen = folder
         guard let base = bases.first(where: { $0.id == folder.baseID }), base.allowsWriting else {
-            moveReview = .failed("Recadastre a pasta de destino para autorizar o acesso de escrita.")
+            transferReview = .failed("Recadastre a pasta de destino para autorizar o acesso de escrita.")
             return
         }
-        moveReview = .preparing
+        transferReview = .preparing
         let work = Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
             let sourceRoot = try Download.directory(downloadsDirectory)
             let destinationRoot = try base.openScope()
             defer { destinationRoot.stopAccessingSecurityScopedResource() }
-            return try prepareMove(from: download.url, into: folder.url, withinSource: sourceRoot,
-                                   withinDestination: destinationRoot)
+            switch action {
+            case .move:
+                return ReviewedTransfer.move(try prepareMove(from: download.url, into: folder.url,
+                                                              withinSource: sourceRoot, withinDestination: destinationRoot))
+            case .copy:
+                return ReviewedTransfer.copy(try prepareCopy(from: download.url, into: folder.url,
+                                                              withinSource: sourceRoot, withinDestination: destinationRoot))
+            }
         }
         reviewTask = Task {
             let result = await withTaskCancellationHandler { await work.result } onCancel: { work.cancel() }
             guard !Task.isCancelled else { return }
             switch result {
-            case .success(let plan): moveReview = .ready(plan, baseID: base.id)
+            case .success(let plan): transferReview = .ready(plan, baseID: base.id)
             case .failure(let error):
-                moveReview = .failed(Self.moveMessage(for: error, fallback: "Não foi possível preparar a movimentação."))
+                transferReview = .failed(Self.transferMessage(for: error, fallback: "Não foi possível preparar a prévia."))
             }
         }
     }
 
-    func confirmReviewedMove() {
+    func confirmReview() {
         guard screen == .destinations, !loading, !moving,
-              case .ready(let plan, let baseID) = moveReview else { return }
+              case .ready(let plan, let baseID) = transferReview else { return }
         guard let base = bases.first(where: { $0.id == baseID }), base.allowsWriting else {
-            moveReview = .failed("Recadastre a pasta de destino para autorizar o acesso de escrita.")
+            transferReview = .failed("Recadastre a pasta de destino para autorizar o acesso de escrita.")
             return
         }
 
-        moveReview = .executing
-        runMoveOperation({
+        transferReview = .executing(plan.action)
+        runFileOperation({
             let destinationRoot = try base.openScope()
             defer { destinationRoot.stopAccessingSecurityScopedResource() }
-            return try moveFile(plan, approved: true, withinDestination: destinationRoot)
+            return try plan.execute(within: destinationRoot)
         }) { result in
             switch result {
-            case .success(let destination): self.moveReview = .completed(destination)
+            case .success(let destination): self.transferReview = .completed(destination, plan.action)
             case .failure(let error):
-                self.moveReview = .failed(Self.moveMessage(for: error, fallback: "Não foi possível mover o arquivo."))
+                self.transferReview = .failed(Self.transferMessage(for: error, fallback: "Não foi possível concluir a operação."))
             }
         }
     }
@@ -141,11 +176,11 @@ final class FolderPicker: ObservableObject {
     func cancelReview() {
         reviewTask?.cancel()
         reviewTask = nil
-        moveReview = nil
+        transferReview = nil
         commandText = nil
     }
 
-    private static func moveMessage(for error: any Error, fallback: String) -> String {
+    private static func transferMessage(for error: any Error, fallback: String) -> String {
         switch error {
         case CommandLookupError.missingFile:
             "Arquivo não encontrado em Downloads. Confira o nome completo, incluindo a extensão."
@@ -159,6 +194,11 @@ final class FolderPicker: ObservableObject {
             "O arquivo de origem mudou ou está indisponível. Volte e selecione o arquivo novamente."
         case MoveError.destinationChanged, MoveError.invalidDestinationDirectory, MoveError.outsideAuthorizedDirectory:
             "A pasta de destino mudou ou está indisponível. Escolha uma pasta autorizada e revise novamente."
+        case let failure as CopyError:
+            switch failure {
+            case .stagingFileChanged: "O arquivo temporário da cópia mudou. Revise a operação novamente."
+            case .stagingCleanupFailed: "A cópia foi interrompida. Pode haver um arquivo temporário no destino."
+            }
         case let denied as CocoaError where [.fileReadNoPermission, .fileWriteNoPermission].contains(denied.code):
             "Sem acesso ao arquivo ou à pasta. Confira a autorização em Configurar pastas."
         case let denied as POSIXError where denied.code == .EPERM || denied.code == .EACCES:
@@ -203,10 +243,10 @@ final class FolderPicker: ObservableObject {
     ) {
         guard !moving, let folder = chosen,
               let base = bases.first(where: { $0.id == folder.baseID }) else { return }
-        runMoveOperation({ try trash(conflict, folder, base) }, completion: completion)
+        runFileOperation({ try trash(conflict, folder, base) }, completion: completion)
     }
 
-    func runMoveOperation<Value: Sendable>(
+    func runFileOperation<Value: Sendable>(
         _ work: @escaping @Sendable () throws -> Value,
         completion: @escaping (Result<Value, Error>) -> Void
     ) {

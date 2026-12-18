@@ -1,13 +1,15 @@
+import StogyCore
 import SwiftUI
 
-struct MovePreviewView: View {
+struct TransferPreviewView: View {
+    let action: FileCommand.Action
     let source: URL
     let destination: URL
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Mover 1 arquivo")
+                Text(action.confirmationTitle)
                     .font(.system(size: 16, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
                 Label(source.lastPathComponent, systemImage: "doc")
@@ -32,10 +34,34 @@ struct MovePreviewView: View {
     }
 }
 
-#Preview("Prévia de movimentação") {
-    MovePreviewView(
+#Preview("Prévia de cópia") {
+    TransferPreviewView(
+        action: .copy,
         source: URL(fileURLWithPath: "/Downloads/Receita.pdf"),
         destination: URL(fileURLWithPath: "/Receitas/Receita.pdf")
     )
     .frame(width: 640, height: 260)
+}
+
+extension FileCommand.Action {
+    var confirmationTitle: String {
+        switch self {
+        case .move: "Mover 1 arquivo"
+        case .copy: "Copiar 1 arquivo"
+        }
+    }
+
+    var progressTitle: String {
+        switch self {
+        case .move: "Movendo arquivo…"
+        case .copy: "Copiando arquivo…"
+        }
+    }
+
+    var resultTitle: String {
+        switch self {
+        case .move: "1 arquivo movido"
+        case .copy: "1 arquivo copiado"
+        }
+    }
 }

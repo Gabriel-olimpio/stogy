@@ -54,7 +54,7 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
             selectFolder: { [weak self] in self?.chooseFolder(replacing: $0) },
             goBack: { [weak self] in self?.goBack() },
             advance: { [weak self] in self?.advanceSelection() },
-            confirmMove: { [weak self] in self?.folderPicker.confirmReviewedMove() }
+            confirmTransfer: { [weak self] in self?.folderPicker.confirmReview() }
         ))
         initialFirstResponder = searchField
     }
@@ -70,7 +70,7 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
         makeKeyAndOrderFront(nil)
         if let pendingReplacement, !folderPicker.moving {
             showPendingReplacement(pendingReplacement)
-        } else if folderPicker.screen != .settings, folderPicker.moveReview == nil {
+        } else if folderPicker.screen != .settings, folderPicker.transferReview == nil {
             makeFirstResponder(searchField)
         }
     }
@@ -100,16 +100,16 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
                 guard !event.isARepeat else { return }
                 let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
                 if modifiers == .command {
-                    folderPicker.confirmReviewedMove()
+                    folderPicker.confirmReview()
                     return
                 }
-                if case .choosingDestination = folderPicker.moveReview, modifiers.isEmpty {
+                if case .choosingDestination = folderPicker.transferReview, modifiers.isEmpty {
                     advanceSelection()
                     return
                 }
-                if folderPicker.moveReview != nil { return }
+                if folderPicker.transferReview != nil { return }
             }
-            if case .choosingDestination = folderPicker.moveReview,
+            if case .choosingDestination = folderPicker.transferReview,
                event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty {
                 switch Int(event.keyCode) {
                 case kVK_UpArrow: folderPicker.moveSelection(by: -1); return
@@ -160,19 +160,19 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
 
     private func advanceSelection() {
         guard !folderPicker.moving else { return }
-        if case .choosingDestination = folderPicker.moveReview {
+        if case .choosingDestination = folderPicker.transferReview {
             folderPicker.reviewCommandDestination(from: downloadsDirectory)
             return
         }
-        guard folderPicker.moveReview == nil else { return }
+        guard folderPicker.transferReview == nil else { return }
         switch folderPicker.screen {
         case .downloads:
             let text = searchField.stringValue
-            if MoveCommand.startsWithMoveVerb(text) {
+            if FileCommand.action(in: text) != nil {
                 picker.search(for: text)
                 setScreen(.destinations)
                 makeFirstResponder(nil)
-                folderPicker.resolveMoveCommand(text, from: downloadsDirectory)
+                folderPicker.resolveCommand(text, from: downloadsDirectory)
                 return
             }
             picker.confirmSelection()
@@ -203,7 +203,7 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
     private func goBack() {
         guard !folderPicker.moving else { return }
         folderPicker.moveError = nil
-        if case .completed = folderPicker.moveReview {
+        if case .completed = folderPicker.transferReview {
             folderPicker.cancelReview()
             orderOut(nil)
             return
@@ -313,7 +313,7 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
                 panel.showConflict(conflict, notice: DownloadMove.Failure.destinationUnavailable.localizedDescription)
                 return
             }
-            panel.folderPicker.runMoveOperation({
+            panel.folderPicker.runFileOperation({
                 try DownloadMove.replace(conflict, in: folder, base: base)
             }) { [weak panel] result in
                 guard let panel else { return }
@@ -360,7 +360,7 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
                 panel.orderOut(nil)
                 return
             }
-            panel.folderPicker.runMoveOperation({
+            panel.folderPicker.runFileOperation({
                 try DownloadMove.finishReplacement(pending.backup, in: pending.folder, base: pending.base)
             }) { [weak panel] result in
                 guard let panel else { return }
@@ -464,11 +464,11 @@ private struct SearchContent: View {
     let selectFolder: (UUID?) -> Void
     let goBack: () -> Void
     let advance: () -> Void
-    let confirmMove: () -> Void
+    let confirmTransfer: () -> Void
 
     var body: some View {
         let settingsOpen = folderPicker.screen == .settings
-        let reviewing = folderPicker.moveReview != nil
+        let reviewing = folderPicker.transferReview != nil
         let fieldHidden = settingsOpen || reviewing
 
         VStack(spacing: 0) {
@@ -517,10 +517,10 @@ private struct SearchContent: View {
     }
 
     @ViewBuilder private var content: some View {
-        switch folderPicker.moveReview {
+        switch folderPicker.transferReview {
         case .resolvingCommand:
             ProgressView("Localizando arquivo e pasta…").controlSize(.small)
-        case .choosingDestination(let name, _):
+        case .choosingDestination(let name, _, _):
             VStack(alignment: .leading, spacing: 0) {
                 Text("Qual pasta “\(name)” você quer usar?")
                     .font(.system(size: 16, weight: .semibold))
@@ -531,12 +531,12 @@ private struct SearchContent: View {
         case .preparing:
             ProgressView("Preparando a prévia…").controlSize(.small)
         case .ready(let plan, _):
-            MovePreviewView(source: plan.source, destination: plan.destination)
-        case .executing:
-            ProgressView("Movendo arquivo…").controlSize(.small)
-        case .completed(let destination):
+            TransferPreviewView(action: plan.action, source: plan.paths.source, destination: plan.paths.destination)
+        case .executing(let action):
+            ProgressView(action.progressTitle).controlSize(.small)
+        case .completed(let destination, let action):
             VStack(alignment: .leading, spacing: 8) {
-                Label("1 arquivo movido", systemImage: "checkmark.circle")
+                Label(action.resultTitle, systemImage: "checkmark.circle")
                     .font(.system(size: 16, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
                 Text(destination.path)
@@ -550,20 +550,23 @@ private struct SearchContent: View {
                 .padding(16)
         case nil:
             if folderPicker.screen == .downloads {
-                if MoveCommand.startsWithMoveVerb(picker.query) {
-                    Text(MoveCommand.example)
+                if let action = FileCommand.action(in: picker.query) {
+                    Text(action.example)
                         .font(.system(size: 14))
                         .foregroundStyle(.secondary)
                         .padding(16)
                 } else {
                     VStack(spacing: 0) {
                         if picker.query.isEmpty {
-                            Text(MoveCommand.example)
-                                .font(.system(size: 12))
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 16)
-                                .padding(.top, 12)
+                            HStack(spacing: 16) {
+                                Text(FileCommand.Action.move.example)
+                                Text(FileCommand.Action.copy.example)
+                            }
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 12)
                         }
                         DownloadResults(picker: picker)
                     }
@@ -592,10 +595,10 @@ private struct SearchContent: View {
                 Button("Configurar pastas…", action: configure)
                     .keyboardShortcut(",", modifiers: .command)
                 Spacer()
-                let isCommand = MoveCommand.startsWithMoveVerb(picker.query)
+                let isCommand = FileCommand.action(in: picker.query) != nil
                 Button(isCommand ? "Revisar comando" : "Selecionar arquivo", action: advance)
                     .disabled(!isCommand && picker.highlighted == nil)
-            } else if case .completed = folderPicker.moveReview {
+            } else if case .completed = folderPicker.transferReview {
                 Spacer()
                 Button("Concluir", action: goBack)
             } else {
@@ -609,19 +612,19 @@ private struct SearchContent: View {
                 .accessibilityHint("Pressione Escape")
                 .disabled(folderPicker.moving)
                 Spacer()
-                if case .ready = folderPicker.moveReview {
-                    Button(action: confirmMove) {
+                if case .ready(let plan, _) = folderPicker.transferReview {
+                    Button(action: confirmTransfer) {
                         HStack(spacing: 8) {
-                            Text("Mover 1 arquivo")
+                            Text(plan.action.confirmationTitle)
                             Text("⌘↵").font(.system(size: 12))
                         }
                     }
                     .buttonStyle(.borderedProminent)
-                    .accessibilityLabel("Mover 1 arquivo")
+                    .accessibilityLabel(plan.action.confirmationTitle)
                     .accessibilityHint("Pressione Comando e Enter para confirmar")
-                } else if case .choosingDestination = folderPicker.moveReview {
+                } else if case .choosingDestination = folderPicker.transferReview {
                     Button("Revisar pasta", action: advance).disabled(folderPicker.highlighted == nil)
-                } else if folderPicker.moveReview == nil {
+                } else if folderPicker.transferReview == nil {
                     Button("Revisar movimentação", action: advance)
                         .disabled(folderPicker.loading || folderPicker.highlighted == nil || folderPicker.moving)
                 }

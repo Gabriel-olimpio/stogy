@@ -138,6 +138,28 @@ import Testing
     }
 }
 
+@Test func copiesBetweenIndependentScopesAfterExplicitApproval() throws {
+    try withTransferFixture { root, source, destination in
+        let plan = try prepareCopy(from: source, into: destination,
+                                   withinSource: source.deletingLastPathComponent(), withinDestination: destination)
+        #expect(plan.source == source)
+        #expect(throws: MoveError.approvalRequired) {
+            try copyFile(plan, approved: false, withinDestination: destination)
+        }
+        #expect(throws: MoveError.destinationChanged) {
+            try copyFile(plan, approved: true, withinDestination: root)
+        }
+        #expect(!FileManager.default.fileExists(atPath: plan.destination.path))
+
+        let result = try copyFile(plan, approved: true, withinDestination: destination)
+        let original = try Data(contentsOf: source)
+        let copied = try Data(contentsOf: result)
+        #expect(result == plan.destination)
+        #expect(original == Data("original".utf8))
+        #expect(copied == original)
+    }
+}
+
 private func stageFixtureBytes(from source: Int32, to destination: Int32) throws {
     guard fcopyfile(source, destination, nil, copyfile_flags_t(COPYFILE_DATA)) == 0 else {
         throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)

@@ -1,31 +1,47 @@
 import Foundation
 
-public struct MoveCommand: Equatable, Sendable {
-    public static let example = #"mova "Relatório.pdf" para "Receitas""#
+public struct FileCommand: Equatable, Sendable {
+    public enum Action: Equatable, Sendable {
+        case move
+        case copy
+
+        public var example: String {
+            switch self {
+            case .move: #"mova "Relatório.pdf" para "Receitas""#
+            case .copy: #"copie "Relatório.pdf" para "Receitas""#
+            }
+        }
+    }
 
     public enum ParseError: Error, Equatable {
         case invalidSyntax
         case invalidName
     }
 
+    public let action: Action
     public let filename: String
     public let folderName: String
 
-    public static func startsWithMoveVerb(_ input: String) -> Bool {
+    public static func action(in input: String) -> Action? {
         let command = input.trimmingCharacters(in: .whitespacesAndNewlines)
         let verb = command.prefix { !$0.isWhitespace && $0 != "\"" && $0 != "“" }.lowercased()
-        return verb == "mova" || verb == "mover"
+        switch verb {
+        case "mova", "mover": return .move
+        case "copie", "copiar": return .copy
+        default: return nil
+        }
     }
 
     private static let syntax = try? NSRegularExpression(
-        pattern: #"\A(?:mova|mover)[ \t]+(?:"([^"]+)"|“([^”]+)”)[ \t]+para[ \t]+(?:"([^"]+)"|“([^”]+)”)\z"#,
+        pattern: #"\A[a-z]+[ \t]+(?:"([^"]+)"|“([^”]+)”)[ \t]+para[ \t]+(?:"([^"]+)"|“([^”]+)”)\z"#,
         options: .caseInsensitive
     )
 
     public init(parsing input: String) throws {
         let command = input.trimmingCharacters(in: .whitespacesAndNewlines)
         let fullRange = NSRange(command.startIndex..<command.endIndex, in: command)
-        guard let match = Self.syntax?.firstMatch(in: command, range: fullRange) else {
+        guard let action = Self.action(in: command),
+              let match = Self.syntax?.firstMatch(in: command, range: fullRange) else {
             throw ParseError.invalidSyntax
         }
         func capturedName(_ straight: Int, _ curly: Int) -> Substring? {
@@ -36,6 +52,7 @@ public struct MoveCommand: Equatable, Sendable {
             throw ParseError.invalidSyntax
         }
         guard Self.isName(file), Self.isName(folder) else { throw ParseError.invalidName }
+        self.action = action
         filename = String(file)
         folderName = String(folder)
     }

@@ -2,6 +2,8 @@
 
 ## Em desenvolvimento · v0.4
 
+- Adicionado o comando escrito `copie "arquivo.ext" para "Pasta"`. A prévia identifica a ação de cópia e, após aprovação, o StogyCore revalida o plano e publica a cópia completa sem sobrescrever um destino ocupado.
+
 - Adicionado o comando escrito `mova "arquivo.ext" para "Pasta"` ao launcher. A resolução usa Downloads e as pastas autorizadas, pede escolha quando há pastas homônimas e abre a prévia para confirmação explícita.
 
 ## v0.3

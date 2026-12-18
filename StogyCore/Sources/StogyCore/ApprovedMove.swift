@@ -29,10 +29,7 @@ func moveFile(_ plan: MovePlan, approved: Bool) throws -> URL {
 /// Executes a preview while the destination authorization is active.
 public func moveFile(_ plan: MovePlan, approved: Bool, withinDestination authorizedDirectory: URL) throws -> URL {
     guard approved else { throw MoveError.approvalRequired }
-    guard authorizedDirectory.isFileURL,
-          plan.transfer.destinationRoot.path.utf8.elementsEqual(authorizedDirectory.path.utf8) else {
-        throw MoveError.destinationChanged
-    }
+    try plan.transfer.requireDestinationAuthorization(at: authorizedDirectory)
     return try moveFile(plan, approved: approved)
 }
 
@@ -45,7 +42,6 @@ struct FileTransferPlan: Sendable {
     private let destinationFilename: String
 
     var filename: String { paths.filename }
-    fileprivate var destinationRoot: URL { paths.destinationRoot }
 
     init(
         from source: URL, into directory: URL, within authorizedDirectory: URL,
@@ -68,6 +64,12 @@ struct FileTransferPlan: Sendable {
             let current = try handles.snapshot(of: paths.filename)
             try handles.checkVacancy(of: name)
             return current
+        }
+    }
+
+    func requireDestinationAuthorization(at directory: URL) throws {
+        guard directory.isFileURL, paths.destinationRoot.path.utf8.elementsEqual(directory.path.utf8) else {
+            throw MoveError.destinationChanged
         }
     }
 
