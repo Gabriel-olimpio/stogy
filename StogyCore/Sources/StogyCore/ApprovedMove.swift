@@ -1,11 +1,11 @@
 import Darwin
 import Foundation
 
-struct MovePlan {
+public struct MovePlan: Sendable {
     fileprivate let transfer: FileTransferPlan
 
-    var source: URL { transfer.source }
-    var destination: URL { transfer.destination }
+    public var source: URL { transfer.source }
+    public var destination: URL { transfer.destination }
 }
 
 /// Prepares a preview within a canonical directory that the caller is authorized to use.
@@ -13,12 +13,30 @@ func prepareMove(from source: URL, into directory: URL, within authorizedDirecto
     MovePlan(transfer: try FileTransferPlan(from: source, into: directory, within: authorizedDirectory))
 }
 
+/// Prepares a move between independently authorized, canonical directories.
+public func prepareMove(
+    from source: URL, into directory: URL, withinSource sourceRoot: URL, withinDestination destinationRoot: URL
+) throws -> MovePlan {
+    MovePlan(transfer: try FileTransferPlan(from: source, into: directory, within: sourceRoot,
+                                            destinationRoot: destinationRoot))
+}
+
 /// Executes the exact move shown to the user after an explicit confirmation.
 func moveFile(_ plan: MovePlan, approved: Bool) throws -> URL {
     try plan.transfer.renameAfterApproval(approved)
 }
 
-struct FileTransferPlan {
+/// Executes a preview while the destination authorization is active.
+public func moveFile(_ plan: MovePlan, approved: Bool, withinDestination authorizedDirectory: URL) throws -> URL {
+    guard approved else { throw MoveError.approvalRequired }
+    guard authorizedDirectory.isFileURL,
+          plan.transfer.destinationRoot.path.utf8.elementsEqual(authorizedDirectory.path.utf8) else {
+        throw MoveError.destinationChanged
+    }
+    return try moveFile(plan, approved: approved)
+}
+
+struct FileTransferPlan: Sendable {
     let source: URL
     let destination: URL
 
@@ -27,9 +45,14 @@ struct FileTransferPlan {
     private let destinationFilename: String
 
     var filename: String { paths.filename }
+    fileprivate var destinationRoot: URL { paths.destinationRoot }
 
-    init(from source: URL, into directory: URL, within authorizedDirectory: URL, newName: String? = nil) throws {
-        let paths = try TransferPaths(source: source, destinationDirectory: directory, root: authorizedDirectory)
+    init(
+        from source: URL, into directory: URL, within authorizedDirectory: URL,
+        destinationRoot: URL? = nil, newName: String? = nil
+    ) throws {
+        let paths = try TransferPaths(source: source, destinationDirectory: directory, root: authorizedDirectory,
+                                      destinationRoot: destinationRoot)
         let name = newName ?? paths.filename
         // Check bytes so a separator is rejected even inside a multi-scalar Swift Character.
         guard !name.isEmpty, name != ".", name != "..",
@@ -72,20 +95,24 @@ struct FileTransferPlan {
     }
 }
 
-struct TransferPaths {
+struct TransferPaths: Sendable {
     let root: URL
+    let destinationRoot: URL
     let sourceParent: String
     let destinationParent: String
     let filename: String
 
-    init(source: URL, destinationDirectory: URL, root: URL) throws {
+    init(source: URL, destinationDirectory: URL, root: URL, destinationRoot: URL? = nil) throws {
+        let destinationRoot = destinationRoot ?? root
         let rootComponents = try Self.components(of: root)
+        let destinationRootComponents = try Self.components(of: destinationRoot)
         let sourceComponents = try Self.components(of: source)
         let destinationComponents = try Self.components(of: destinationDirectory)
         self.root = root
+        self.destinationRoot = destinationRoot
         // A component comparison keeps similarly named sibling directories out of scope.
         sourceParent = try Self.relativePath(Array(sourceComponents.dropLast()), under: rootComponents)
-        destinationParent = try Self.relativePath(destinationComponents, under: rootComponents)
+        destinationParent = try Self.relativePath(destinationComponents, under: destinationRootComponents)
         filename = sourceComponents[sourceComponents.count - 1]
     }
 
@@ -116,16 +143,23 @@ struct TransferPaths {
         guard sourceFD >= 0 else { throw directoryError(errno, .invalidSource) }
         defer { close(sourceFD) }
 
-        // An in-place rename must use the same opened directory for both names.
-        if sourceParent.utf8.elementsEqual(destinationParent.utf8) {
-            return try body(TransferDirectories(root: rootFD, source: sourceFD, destination: sourceFD))
+        let sameRoot = root.path.utf8.elementsEqual(destinationRoot.path.utf8)
+        if sameRoot, sourceParent.utf8.elementsEqual(destinationParent.utf8) {
+            // An in-place rename uses the same opened directory for both names.
+            return try body(TransferDirectories(root: rootFD, source: sourceFD,
+                                                destinationRoot: rootFD, destination: sourceFD))
         }
 
-        let destinationFD = openat(rootFD, destinationParent, flags | O_RESOLVE_BENEATH)
+        let destinationRootFD = sameRoot ? rootFD : open(destinationRoot.path, flags)
+        guard destinationRootFD >= 0 else { throw directoryError(errno, .invalidDestinationDirectory) }
+        defer { if !sameRoot { close(destinationRootFD) } }
+
+        let destinationFD = openat(destinationRootFD, destinationParent, flags | O_RESOLVE_BENEATH)
         guard destinationFD >= 0 else { throw directoryError(errno, .invalidDestinationDirectory) }
         defer { close(destinationFD) }
 
-        return try body(TransferDirectories(root: rootFD, source: sourceFD, destination: destinationFD))
+        return try body(TransferDirectories(root: rootFD, source: sourceFD,
+                                            destinationRoot: destinationRootFD, destination: destinationFD))
     }
 
     func withRevalidatedDirectories<Result>(
@@ -137,7 +171,8 @@ struct TransferPaths {
             guard current.root == snapshot.root else { throw MoveError.outsideAuthorizedDirectory }
             guard current.sourceParent == snapshot.sourceParent,
                   current.source == snapshot.source else { throw MoveError.sourceChanged }
-            guard current.destinationParent == snapshot.destinationParent else { throw MoveError.destinationChanged }
+            guard current.destinationRoot == snapshot.destinationRoot,
+                  current.destinationParent == snapshot.destinationParent else { throw MoveError.destinationChanged }
             return try body(handles)
         }
     }
@@ -153,12 +188,14 @@ struct TransferPaths {
 struct TransferDirectories {
     fileprivate let root: Int32
     let source: Int32
+    fileprivate let destinationRoot: Int32
     let destination: Int32
 
     func snapshot(of filename: String) throws -> TransferSnapshot {
         try TransferSnapshot(
             root: FileIdentity.read(from: root),
             sourceParent: FileIdentity.read(from: source),
+            destinationRoot: FileIdentity.read(from: destinationRoot),
             destinationParent: FileIdentity.read(from: destination),
             source: FileVersion.read(named: filename, in: source)
         )
@@ -188,14 +225,15 @@ func renameExclusively(from directory: Int32, named name: String, into destinati
     }
 }
 
-struct TransferSnapshot {
+struct TransferSnapshot: Sendable {
     let root: FileIdentity
     let sourceParent: FileIdentity
+    let destinationRoot: FileIdentity
     let destinationParent: FileIdentity
     let source: FileVersion
 }
 
-struct FileVersion: Equatable {
+struct FileVersion: Equatable, Sendable {
     let identity: FileIdentity
     let changeSeconds: Int
     let changeNanoseconds: Int
@@ -230,7 +268,7 @@ struct FileVersion: Equatable {
     }
 }
 
-struct FileIdentity: Equatable {
+struct FileIdentity: Equatable, Sendable {
     let device: dev_t
     let inode: ino_t
     let birthSeconds: Int

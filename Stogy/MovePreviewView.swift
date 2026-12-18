@@ -14,9 +14,6 @@ struct MovePreviewView: View {
                     .font(.system(size: 14, weight: .medium))
                 location("Origem", url: source)
                 location("Destino", url: destination)
-                Label("Prévia. Nenhum arquivo foi movido.", systemImage: "eye")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)

@@ -1,14 +1,22 @@
 import Foundation
+import StogyCore
 
 struct FolderBase: Codable, Equatable, Identifiable, Sendable {
     let id: UUID
     let path: String
-    let bookmark: Data
+    let bookmark: Data?
     var writable: Bool? = nil
+    var store: FolderBookmarkStore? = nil
+
+    private enum CodingKeys: String, CodingKey {
+        case id, path, bookmark, writable
+    }
 
     var allowsWriting: Bool { writable == true }
 
     func openScope() throws -> URL {
+        if let store { return try store.openScope(to: id) }
+        guard let bookmark else { throw CocoaError(.fileReadNoPermission) }
         var stale = false
         let url = try URL(resolvingBookmarkData: bookmark,
                           options: [.withSecurityScope, .withoutUI, .withoutMounting],

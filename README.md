@@ -69,11 +69,12 @@ Se o Xcode exibir **Missing package product 'StogyCore'**, feche as janelas em q
 1. Pressione **⌃⌥Espaço** para abrir o painel. Você também pode abrir pelo menu do Stogy.
 2. Digite parte do nome do arquivo em Downloads, use **↑/↓** para navegar e pressione **Enter** para escolher.
 3. Escolha uma pasta de destino com **Enter** ou clique em **Revisar movimentação**. O launcher mostra a ação, o arquivo e os caminhos completos de origem e destino.
-4. Use **Esc** ou **Voltar** para descartar a prévia e escolher outro destino. Nesta etapa, o launcher oferece apenas a revisão. A execução fica para o próximo incremento.
+4. Na prévia, clique em **Mover 1 arquivo** ou pressione **⌘Enter** para confirmar. Use **Esc** ou **Voltar** para descartar o plano e escolher outro destino.
+5. Confira o caminho de destino no resultado. Se a operação falhar, volte para preparar outra prévia.
 
-A busca ignora diferenças de maiúsculas e acentos. Se já existir um arquivo com o mesmo nome no destino, a prévia aponta o conflito e permite voltar para escolher outra pasta.
+A busca ignora diferenças de maiúsculas e acentos. Após a confirmação, o Stogy reabre a autorização e revalida a origem e o destino do mesmo plano. O sistema executa a movimentação com renomeação exclusiva no mesmo volume. Se o nome estiver ocupado, os dois arquivos são preservados.
 
-A prova com App Sandbox usou uma origem fictícia e uma pasta de destino autorizada por bookmark, ambas temporárias. Ela verificou os caminhos retornados, o cancelamento, a colisão e a preservação do conteúdo dos arquivos.
+A prova com App Sandbox usou uma origem fictícia e uma pasta de destino autorizada por bookmark, ambas temporárias. Verificou que Enter simples e Esc preservam a origem, que mudanças entre a prévia e a confirmação bloqueiam a operação e que a confirmação válida move o arquivo para o caminho exibido.
 
 ## Build e testes do launcher
 

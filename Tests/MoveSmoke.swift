@@ -83,6 +83,40 @@ struct MoveSmoke {
         precondition(!files.fileExists(atPath: source.path) && destinationData == old)
         try new.write(to: source)
 
+        for changed in [source, target] {
+            let confirmation = try DownloadConflict.read(source: source, target: target)
+            let payload = try Data(contentsOf: changed)
+            try payload.write(to: changed, options: .atomic)
+            let stale = try confirmation.replace(trash: { _ in fatalError("Stale replacement reached Trash") })
+            guard case .changed = stale else { fatalError("Expected updated replacement conflict") }
+            precondition(files.fileExists(atPath: source.path) && files.fileExists(atPath: target.path))
+        }
+        let replacementApproval = try DownloadConflict.read(source: source, target: target)
+        do {
+            _ = try replacementApproval.replace(install: { _, _ in
+                throw CocoaError(.fileWriteNoPermission)
+            }, trash: { _ in fatalError("Failed swap must not reach Trash") })
+            fatalError("Expected the swap to fail")
+        } catch DownloadMove.Failure.moveFailed {
+            let retainedSource = try Data(contentsOf: source)
+            let retainedTarget = try Data(contentsOf: target)
+            precondition(retainedSource == new && retainedTarget == old)
+        }
+
+        let refreshed = try DownloadConflict.read(source: source, target: target)
+        let replacementResult = try refreshed.replace(trash: { _ in throw CocoaError(.fileWriteNoPermission) })
+        guard case .pending(let backup) = replacementResult else { fatalError("Expected retained backup") }
+        let installed = try Data(contentsOf: target)
+        let retainedBackup = try Data(contentsOf: backup.url)
+        precondition(installed == new && retainedBackup == old && !files.fileExists(atPath: source.path))
+        try backup.sendToTrash {
+            precondition($0 == backup.url)
+            try files.moveItem(at: $0, to: root.appendingPathComponent("OldVersion"))
+        }
+        let afterRetry = try Data(contentsOf: target)
+        precondition(afterRetry == new && !files.fileExists(atPath: backup.url.path))
+        try new.write(to: source)
+
         try files.removeItem(at: target)
         try files.createSymbolicLink(at: target, withDestinationURL: folder.appendingPathComponent("Missing"))
         expect(.occupied) { try DownloadMove.move(source, into: folder, within: base) }

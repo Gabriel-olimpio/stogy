@@ -34,6 +34,33 @@ import Testing
         }
     }
 
+    @Test func listsAndRemovesOnlyBookmarkRecords() throws {
+        try withTransferFixture { root, source, _ in
+            let storage = root.appendingPathComponent("Bookmarks", isDirectory: true)
+            let store = FolderBookmarkStore(directory: storage)
+            let empty = try store.savedFolders()
+            #expect(empty.isEmpty)
+            try FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
+            let id = UUID()
+            let damagedRecord = storage.appendingPathComponent(id.uuidString).appendingPathExtension("plist")
+            let unrelated = storage.appendingPathComponent("unrelated.plist")
+            try Data("invalid".utf8).write(to: damagedRecord)
+            try Data("unrelated".utf8).write(to: unrelated)
+
+            let saved = try store.savedFolders()
+            #expect(saved.map(\.id) == [id])
+            #expect(saved.first?.path == nil)
+            try store.remove(id)
+            try store.remove(id)
+            let remaining = try store.savedFolders()
+            let untouched = try Data(contentsOf: unrelated)
+            let original = try Data(contentsOf: source)
+            #expect(remaining.isEmpty)
+            #expect(untouched == Data("unrelated".utf8))
+            #expect(original == Data("original".utf8))
+        }
+    }
+
     @Test func rejectsAFileAndASymbolicLinkAtRegistration() throws {
         try withTransferFixture { root, source, folder in
             let storage = root.appendingPathComponent("Bookmarks", isDirectory: true)

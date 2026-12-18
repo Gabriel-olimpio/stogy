@@ -1,6 +1,6 @@
 import Foundation
 
-enum MoveError: Error, Equatable {
+public enum MoveError: Error, Equatable {
     case invalidSource
     case invalidDestinationDirectory
     case invalidDestinationName

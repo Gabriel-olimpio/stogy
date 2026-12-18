@@ -1,4 +1,5 @@
 import AppKit
+import StogyCore
 
 @main
 struct PanelSmoke {
@@ -12,6 +13,7 @@ struct PanelSmoke {
                 if !CommandLine.arguments.contains("--move-only") {
                     try await checkPanel()
                     try await checkConflictPanel()
+                    try await checkDismissedRecovery()
                 }
                 app.terminate(nil)
             } catch {
@@ -32,7 +34,8 @@ struct PanelSmoke {
         let suite = "com.stogy.tests.\(UUID())"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        let folderPicker = FolderPicker(defaults: defaults)
+        let bookmarks = FolderBookmarkStore(directory: folder.appendingPathComponent("Bookmarks"))
+        let folderPicker = FolderPicker(defaults: defaults, bookmarks: bookmarks)
         let panel = SearchPanel(downloadsDirectory: folder, folderPicker: folderPicker)
 
         for cycle in 1...2 {
@@ -108,7 +111,8 @@ struct PanelSmoke {
         let id = UUID()
         let base = FolderBase(id: id, path: root.path, bookmark: Data(), writable: true)
         try FolderBase.save([base], in: defaults)
-        let picker = FolderPicker(defaults: defaults)
+        let bookmarks = FolderBookmarkStore(directory: root.appendingPathComponent("Bookmarks"))
+        let picker = FolderPicker(defaults: defaults, bookmarks: bookmarks)
         let chosen = DestinationFolder(url: targetFolder, baseID: id)
         picker.chosen = chosen
         let download = Download(url: source, addedAt: nil, modifiedAt: nil)
@@ -166,7 +170,13 @@ struct PanelSmoke {
         let refreshed = try await waitForSheet(in: panel, replacing: confirmation)
         precondition(files.fileExists(atPath: download.path) && files.fileExists(atPath: destination.path))
         precondition(panel.picker.chosen?.name == download.lastPathComponent && panel.folderPicker.chosen?.url == folder)
-        panel.endSheet(refreshed, returnCode: .alertFirstButtonReturn)
+        panel.endSheet(refreshed, returnCode: .alertThirdButtonReturn)
+        let replacement = try await waitForSheet(in: panel, replacing: refreshed)
+        precondition(replacement.defaultButtonCell?.title == "Cancelar")
+        panel.endSheet(replacement, returnCode: .alertFirstButtonReturn)
+        let afterCancel = try await waitForSheet(in: panel, replacing: replacement)
+        precondition(files.fileExists(atPath: download.path) && files.fileExists(atPath: destination.path))
+        panel.endSheet(afterCancel, returnCode: .alertFirstButtonReturn)
         let completionDeadline = Date().addingTimeInterval(2)
         while panel.folderPicker.chosen != nil && Date() < completionDeadline {
             try await Task.sleep(for: .milliseconds(10))
@@ -175,6 +185,38 @@ struct PanelSmoke {
         precondition(panel.picker.chosen?.name == download.lastPathComponent)
         panel.orderOut(nil)
         print("Conflict default, cancel, and alternate destination preserved the download")
+    }
+
+    @MainActor
+    static func checkDismissedRecovery() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        let backupURL = root.appendingPathComponent("backup.txt")
+        let recoveredURL = root.appendingPathComponent("recovered.txt")
+        let contents = Data("previous version".utf8)
+        try contents.write(to: backupURL)
+        let base = FolderBase(id: UUID(), path: root.path, bookmark: Data(), writable: true)
+        let folder = DestinationFolder(url: root, baseID: base.id)
+        let backup = DownloadConflict.Backup(item: try DownloadConflict.Item(backupURL))
+        let panel = SearchPanel(downloadsDirectory: root)
+        panel.show()
+        panel.beginPendingReplacement(.init(backup: backup, folder: folder, base: base, target: root.appendingPathComponent("target.txt")))
+        let pending = try await waitForSheet(in: panel)
+        panel.endSheet(pending, returnCode: .alertFirstButtonReturn)
+        try await Task.sleep(for: .milliseconds(100))
+        try files.moveItem(at: backupURL, to: recoveredURL)
+        panel.show()
+        let reopened = try await waitForSheet(in: panel, replacing: pending)
+        panel.endSheet(reopened, returnCode: .alertThirdButtonReturn)
+        try await Task.sleep(for: .milliseconds(100))
+        panel.orderOut(nil)
+        panel.show()
+        let recovered = try Data(contentsOf: recoveredURL)
+        precondition(panel.attachedSheet == nil && panel.folderPicker.screen == .downloads && recovered == contents)
+        panel.orderOut(nil)
+        print("Manual recovery and dismissal restored normal panel use")
     }
 
     @MainActor

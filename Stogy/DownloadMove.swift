@@ -80,7 +80,7 @@ enum DownloadMove {
         return try conflict.trashSource { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
     }
 
-    private static func validatedFolder(_ folder: URL, within base: URL) throws -> URL {
+    static func validatedFolder(_ folder: URL, within base: URL) throws -> URL {
         let root = base.resolvingSymlinksInPath().standardizedFileURL
         let destination = folder.resolvingSymlinksInPath().standardizedFileURL
         guard destination.pathComponents.starts(with: root.pathComponents),
@@ -119,6 +119,11 @@ struct DownloadConflict: Error, Equatable, Sendable {
             changedSeconds = attributes.st_ctimespec.tv_sec
             changedNanoseconds = attributes.st_ctimespec.tv_nsec
             isRegular = attributes.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG)
+        }
+
+        func matchesAfterRename(_ original: Item) -> Bool {
+            isRegular && original.isRegular && device == original.device && inode == original.inode
+                && size == original.size && modified == original.modified
         }
     }
 
@@ -171,9 +176,7 @@ struct DownloadConflict: Error, Equatable, Sendable {
             }
         }
 
-        guard let staged = try? Item(stagedURL), staged.isRegular,
-              staged.device == source.device, staged.inode == source.inode,
-              staged.size == source.size, staged.modified == source.modified,
+        guard let staged = try? Item(stagedURL), staged.matchesAfterRename(source),
               (try? Item(target.url)) == target else {
             try restore()
             guard let refreshed = try? Self.read(source: source.url, target: target.url) else {
@@ -194,5 +197,142 @@ struct DownloadConflict: Error, Equatable, Sendable {
         guard renamex_np(source.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
+    }
+}
+
+extension DownloadConflict {
+    struct Backup: Sendable {
+        let item: Item
+        var url: URL { item.url }
+
+        func sendToTrash(using trash: (URL) throws -> Void) throws {
+            guard (try? Item(url)) == item else { throw DownloadMove.Failure.conflictUnavailable }
+            try trash(url)
+            _ = rmdir(url.deletingLastPathComponent().path)
+        }
+    }
+
+    enum ReplaceResult: Sendable {
+        case replaced(URL)
+        case changed(DownloadConflict)
+        case pending(Backup)
+    }
+
+    func replace(
+        install: (URL, URL) throws -> Void = DownloadConflict.renameExclusively,
+        trash: (URL) throws -> Void
+    ) throws -> ReplaceResult {
+        guard let latest = try? Self.read(source: source.url, target: target.url) else {
+            throw DownloadMove.Failure.conflictUnavailable
+        }
+        guard latest == self else { return .changed(latest) }
+        guard latest.canTrash else { throw DownloadMove.Failure.conflictUnavailable }
+
+        let sourceStage = try StagingDirectory(nextTo: source.url, prefix: ".stogy-source")
+        defer { sourceStage.removeIfEmpty() }
+        let destinationStage = try StagingDirectory(nextTo: target.url, prefix: ".stogy-backup")
+        defer { destinationStage.removeIfEmpty() }
+        let stagedSource = sourceStage.file(named: source.url.lastPathComponent)
+        let backup = destinationStage.file(named: target.url.lastPathComponent)
+        let candidate = destinationStage.file(named: UUID().uuidString)
+        try Self.renameExclusively(source.url, stagedSource)
+        var displaced = false
+
+        func restore() throws {
+            var retained: [String] = []
+            if displaced {
+                do { try Self.renameExclusively(backup, target.url) }
+                catch { retained.append(backup.path) }
+            }
+            do { try Self.renameExclusively(stagedSource, source.url) }
+            catch { retained.append(stagedSource.path) }
+            if !retained.isEmpty {
+                throw DownloadMove.Failure.recoveryRequired(retained.joined(separator: "\n"))
+            }
+        }
+
+        // The destination-side copy allows an exclusive install across volumes while
+        // the original download stays available for rollback until installation succeeds.
+        let saved: Backup
+        do {
+            guard try Item(stagedSource).matchesAfterRename(source), try Item(target.url) == target else {
+                throw DownloadMove.Failure.conflictUnavailable
+            }
+            try FileManager.default.copyItem(at: stagedSource, to: candidate)
+            try Self.renameExclusively(target.url, backup)
+            displaced = true
+            let old = try Item(backup)
+            guard old.matchesAfterRename(target), try Item(stagedSource).matchesAfterRename(source) else {
+                throw DownloadMove.Failure.conflictUnavailable
+            }
+            saved = Backup(item: old)
+            try install(candidate, target.url)
+        } catch {
+            try? FileManager.default.removeItem(at: candidate)
+            try restore()
+            if (error as? DownloadMove.Failure) == .conflictUnavailable,
+               let refreshed = try? Self.read(source: source.url, target: target.url) {
+                return .changed(refreshed)
+            }
+            throw DownloadMove.Failure.moveFailed
+        }
+
+        do {
+            try FileManager.default.removeItem(at: stagedSource)
+        } catch {
+            throw DownloadMove.Failure.recoveryRequired([stagedSource.path, backup.path].joined(separator: "\n"))
+        }
+
+        do {
+            try saved.sendToTrash(using: trash)
+            return .replaced(target.url)
+        } catch {
+            return .pending(saved)
+        }
+    }
+
+    private struct StagingDirectory {
+        let url: URL
+
+        init(nextTo item: URL, prefix: String) throws {
+            url = item.deletingLastPathComponent()
+                .appendingPathComponent("\(prefix)-\(UUID())", isDirectory: true)
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false,
+                                                    attributes: [.posixPermissions: 0o700])
+        }
+
+        func file(named name: String) -> URL { url.appendingPathComponent(name) }
+        func removeIfEmpty() { _ = rmdir(url.path) }
+    }
+}
+
+extension DownloadMove {
+    static func replace(_ conflict: DownloadConflict, in folder: DestinationFolder, base: FolderBase) throws
+        -> DownloadConflict.ReplaceResult {
+        guard folder.baseID == base.id, base.allowsWriting, let root = try? base.openScope() else {
+            throw Failure.destinationUnavailable
+        }
+        defer { root.stopAccessingSecurityScopedResource() }
+        let destination = try validatedFolder(folder.url, within: root)
+        guard destination.appendingPathComponent(conflict.source.url.lastPathComponent).path == conflict.target.url.path else {
+            throw Failure.conflictUnavailable
+        }
+        return try conflict.replace { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
+    }
+
+    static func finishReplacement(_ backup: DownloadConflict.Backup, in folder: DestinationFolder, base: FolderBase)
+        throws {
+        guard folder.baseID == base.id, base.allowsWriting, let root = try? base.openScope() else {
+            throw Failure.destinationUnavailable
+        }
+        defer { root.stopAccessingSecurityScopedResource() }
+        let destination = try validatedFolder(folder.url, within: root)
+        let stagingFolder = backup.url.deletingLastPathComponent()
+        guard stagingFolder.deletingLastPathComponent().path == destination.path,
+              stagingFolder.lastPathComponent.hasPrefix(".stogy-backup-"),
+              stagingFolder.resolvingSymlinksInPath().path == stagingFolder.path else {
+            throw Failure.conflictUnavailable
+        }
+        try backup.sendToTrash { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
     }
 }

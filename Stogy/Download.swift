@@ -17,12 +17,16 @@ struct Download: Identifiable, Sendable {
         return query.isEmpty || name.localizedStandardContains(query)
     }
 
-    static func list(in folder: URL? = nil) throws -> [Download] {
-        let files = FileManager.default
+    static func directory(_ folder: URL? = nil) throws -> URL {
         // The sandbox's Downloads directory is a symlink to the user's folder.
-        let directory = try folder ?? files.url(
+        try folder ?? FileManager.default.url(
             for: .downloadsDirectory, in: .userDomainMask, appropriateFor: nil, create: false
         ).resolvingSymlinksInPath()
+    }
+
+    static func list(in folder: URL? = nil) throws -> [Download] {
+        let files = FileManager.default
+        let directory = try directory(folder)
         let keys: Set<URLResourceKey> = [
             .isRegularFileKey, .isSymbolicLinkKey, .addedToDirectoryDateKey, .contentModificationDateKey
         ]

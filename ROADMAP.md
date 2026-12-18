@@ -27,6 +27,7 @@ O Stogy é um organizador de arquivos local-first para macOS. Cada versão abaix
 
 - O launcher abre a seleção nativa de pastas e persiste as autorizações com o StogyCore. A prova assinada com App Sandbox confirmou cadastro, reabertura em outro processo, listagem de subpastas, bloqueio fora do escopo e remoção do cadastro em pastas fictícias.
 - O launcher prepara a revisão de movimentação de um arquivo pelo StogyCore. Exibe os caminhos completos, trata destinos ocupados e descarta a prévia ao voltar. A prova assinada com App Sandbox preservou os arquivos fictícios e manteve a pasta de controle bloqueada.
-- Próximo incremento proposto. Executar o plano apresentado após confirmação explícita e revalidação pelo StogyCore.
+- A revisão permite confirmar a movimentação de um arquivo pelo botão ou por ⌘Enter. O StogyCore revalida o plano e usa renomeação exclusiva. A prova com App Sandbox verificou cancelamento, origem substituída, colisão posterior à prévia e movimentação confirmada com dados fictícios.
+- Próximo incremento proposto. Conectar comandos escritos controlados ao fluxo de seleção, prévia e confirmação na v0.4.
 
 O [plano anterior](tasks/plan.md) e seu [checklist](tasks/todo.md) registram o protótipo macOS preservado no repositório.

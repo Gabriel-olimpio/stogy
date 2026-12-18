@@ -1,9 +1,18 @@
+import StogyCore
 import SwiftUI
 
 @MainActor
 final class FolderPicker: ObservableObject {
     enum Screen {
         case downloads, destinations, settings
+    }
+
+    enum MoveReview {
+        case preparing
+        case ready(MovePlan, baseID: UUID)
+        case executing
+        case completed(URL)
+        case failed(String)
     }
 
     @Published var screen: Screen = .downloads
@@ -16,8 +25,82 @@ final class FolderPicker: ObservableObject {
     @Published var settingsError: String?
     @Published var moveError: String?
     @Published private(set) var moving = false
+    @Published private(set) var moveReview: MoveReview?
 
     var needsWriteAccess: Bool { bases.contains { !$0.allowsWriting } }
+
+    func reviewMove(_ download: Download, from downloadsDirectory: URL?) {
+        guard screen == .destinations, moveReview == nil, !loading, !moving, let folder = chosen else { return }
+        guard let base = bases.first(where: { $0.id == folder.baseID }), base.allowsWriting else {
+            moveReview = .failed("Recadastre a pasta de destino para autorizar o acesso de escrita.")
+            return
+        }
+        moveReview = .preparing
+        let work = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            let sourceRoot = try Download.directory(downloadsDirectory)
+            let destinationRoot = try base.openScope()
+            defer { destinationRoot.stopAccessingSecurityScopedResource() }
+            return try prepareMove(from: download.url, into: folder.url, withinSource: sourceRoot,
+                                   withinDestination: destinationRoot)
+        }
+        reviewTask = Task {
+            let result = await withTaskCancellationHandler { await work.result } onCancel: { work.cancel() }
+            guard !Task.isCancelled else { return }
+            switch result {
+            case .success(let plan): moveReview = .ready(plan, baseID: base.id)
+            case .failure(let error):
+                moveReview = .failed(Self.moveMessage(for: error, fallback: "Não foi possível preparar a movimentação."))
+            }
+        }
+    }
+
+    func confirmReviewedMove() {
+        guard screen == .destinations, !loading, !moving,
+              case .ready(let plan, let baseID) = moveReview else { return }
+        guard let base = bases.first(where: { $0.id == baseID }), base.allowsWriting else {
+            moveReview = .failed("Recadastre a pasta de destino para autorizar o acesso de escrita.")
+            return
+        }
+
+        moveReview = .executing
+        runMoveOperation({
+            let destinationRoot = try base.openScope()
+            defer { destinationRoot.stopAccessingSecurityScopedResource() }
+            return try moveFile(plan, approved: true, withinDestination: destinationRoot)
+        }) { result in
+            switch result {
+            case .success(let destination): self.moveReview = .completed(destination)
+            case .failure(let error):
+                self.moveReview = .failed(Self.moveMessage(for: error, fallback: "Não foi possível mover o arquivo."))
+            }
+        }
+    }
+
+    func cancelReview() {
+        reviewTask?.cancel()
+        reviewTask = nil
+        moveReview = nil
+    }
+
+    private static func moveMessage(for error: any Error, fallback: String) -> String {
+        switch error {
+        case MoveError.destinationOccupied:
+            "Já existe um arquivo com esse nome no destino. Escolha outra pasta."
+        case MoveError.invalidSource, MoveError.sourceChanged:
+            "O arquivo de origem mudou ou está indisponível. Volte e selecione o arquivo novamente."
+        case MoveError.destinationChanged, MoveError.invalidDestinationDirectory, MoveError.outsideAuthorizedDirectory:
+            "A pasta de destino mudou ou está indisponível. Escolha uma pasta autorizada e revise novamente."
+        case let denied as CocoaError where [.fileReadNoPermission, .fileWriteNoPermission].contains(denied.code):
+            "Sem acesso ao arquivo ou à pasta. Confira a autorização em Configurar pastas."
+        case let denied as POSIXError where denied.code == .EPERM || denied.code == .EACCES:
+            "Sem acesso ao arquivo ou à pasta. Confira a autorização em Configurar pastas."
+        case let error as POSIXError where error.code == .EXDEV:
+            "Origem e destino estão em volumes diferentes. Escolha uma pasta no mesmo volume."
+        default:
+            fallback
+        }
+    }
 
     func moveSelected(
         _ download: Download,
@@ -52,8 +135,16 @@ final class FolderPicker: ObservableObject {
     ) {
         guard !moving, let folder = chosen,
               let base = bases.first(where: { $0.id == folder.baseID }) else { return }
+        runMoveOperation({ try trash(conflict, folder, base) }, completion: completion)
+    }
+
+    func runMoveOperation<Value: Sendable>(
+        _ work: @escaping @Sendable () throws -> Value,
+        completion: @escaping (Result<Value, Error>) -> Void
+    ) {
+        guard !moving else { return }
         moving = true
-        let operation = Task.detached(priority: .userInitiated) { try trash(conflict, folder, base) }
+        let operation = Task.detached(priority: .userInitiated, operation: work)
         Task {
             let result = await operation.result
             moving = false
@@ -68,12 +159,22 @@ final class FolderPicker: ObservableObject {
 
     private(set) var query = ""
     private let defaults: UserDefaults
+    private let bookmarks: FolderBookmarkStore
     private var folders: [DestinationFolder] = []
     private var loadTask: Task<Void, Never>?
+    private var reviewTask: Task<Void, Never>?
 
-    init(defaults: UserDefaults = .standard) {
+    init(
+        defaults: UserDefaults = .standard,
+        bookmarks: FolderBookmarkStore = FolderBookmarkStore(
+            directory: URL.applicationSupportDirectory
+                .appendingPathComponent("Stogy/Bookmarks", isDirectory: true)
+        )
+    ) {
         self.defaults = defaults
+        self.bookmarks = bookmarks
         bases = FolderBase.load(from: defaults)
+        refreshBases()
     }
 
     func register(_ url: URL, replacing id: UUID?) {
@@ -83,20 +184,13 @@ final class FolderPicker: ObservableObject {
             return
         }
         do {
-            let bookmark = try url.bookmarkData(
-                options: [.withSecurityScope],
-                includingResourceValuesForKeys: nil, relativeTo: nil
-            )
-            let base = FolderBase(id: id ?? UUID(), path: path, bookmark: bookmark, writable: true)
-            var updated = bases
-            if let index = updated.firstIndex(where: { $0.id == id }) {
-                updated[index] = base
-            } else {
-                updated.append(base)
+            let legacy = FolderBase.load(from: defaults)
+            let identifier = id ?? UUID()
+            try bookmarks.save(url, as: identifier)
+            if legacy.contains(where: { $0.id == identifier }) {
+                try FolderBase.save(legacy.filter { $0.id != identifier }, in: defaults)
             }
-            try FolderBase.save(updated, in: defaults)
-            bases = updated
-            settingsError = nil
+            refreshBases()
             reload()
         } catch {
             settingsError = "Não foi possível guardar o acesso a essa pasta."
@@ -104,18 +198,36 @@ final class FolderPicker: ObservableObject {
     }
 
     func remove(_ base: FolderBase) {
-        let updated = bases.filter { $0.id != base.id }
         do {
-            try FolderBase.save(updated, in: defaults)
-            bases = updated
-            settingsError = nil
+            let legacy = FolderBase.load(from: defaults)
+            if legacy.contains(where: { $0.id == base.id }) {
+                try FolderBase.save(legacy.filter { $0.id != base.id }, in: defaults)
+            }
+            if base.store != nil { try bookmarks.remove(base.id) }
+            refreshBases()
             reload()
         } catch {
             settingsError = "Não foi possível remover a pasta da lista."
         }
     }
 
+    private func refreshBases() {
+        do {
+            let saved = try bookmarks.savedFolders().map { folder in
+                FolderBase(id: folder.id, path: folder.path ?? "Pasta sem identificação",
+                           bookmark: nil, writable: true, store: bookmarks)
+            }
+            let ids = Set(saved.map(\.id))
+            bases = (saved + FolderBase.load(from: defaults).filter { !ids.contains($0.id) })
+                .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+            settingsError = nil
+        } catch {
+            settingsError = "Não foi possível carregar as pastas cadastradas."
+        }
+    }
+
     func reload() {
+        cancelReview()
         cancelScan()
         moveError = nil
         folders = []
@@ -139,6 +251,7 @@ final class FolderPicker: ObservableObject {
             loading = false
             guard case .success(let inventory) = result else { return }
             unavailable = inventory.unavailable
+            if screen == .settings, settingsError == nil { refreshBases() }
             folders = inventory.folders
             updateMatches()
         }
@@ -150,6 +263,7 @@ final class FolderPicker: ObservableObject {
     }
 
     func search(for query: String) {
+        cancelReview()
         moveError = nil
         self.query = query
         chosen = nil

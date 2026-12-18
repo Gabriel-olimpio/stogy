@@ -35,6 +35,45 @@ import Testing
         }
     }
 
+    @Test func executesTheReviewedPlanOnlyWithApprovalAndTheSameDestinationScope() throws {
+        try withTransferFixture { root, source, destination in
+            let plan = try prepareMove(from: source, into: destination, withinSource: source.deletingLastPathComponent(),
+                                       withinDestination: destination)
+
+            #expect(throws: MoveError.approvalRequired) {
+                try moveFile(plan, approved: false, withinDestination: destination)
+            }
+            #expect(throws: MoveError.destinationChanged) {
+                try moveFile(plan, approved: true, withinDestination: root)
+            }
+            let original = try Data(contentsOf: source)
+            #expect(original == Data("original".utf8))
+            #expect(!FileManager.default.fileExists(atPath: plan.destination.path))
+
+            let result = try moveFile(plan, approved: true, withinDestination: destination)
+            let moved = try Data(contentsOf: result)
+            #expect(result == plan.destination)
+            #expect(moved == original)
+            #expect(!FileManager.default.fileExists(atPath: source.path))
+        }
+    }
+
+    @Test func rejectsADestinationOccupiedAfterPreviewAcrossSeparateScopes() throws {
+        try withTransferFixture { _, source, destination in
+            let plan = try prepareMove(from: source, into: destination, withinSource: source.deletingLastPathComponent(),
+                                       withinDestination: destination)
+            try Data("existing".utf8).write(to: plan.destination)
+
+            #expect(throws: MoveError.destinationOccupied) {
+                try moveFile(plan, approved: true, withinDestination: destination)
+            }
+            let incoming = try Data(contentsOf: source)
+            let existing = try Data(contentsOf: plan.destination)
+            #expect(incoming == Data("original".utf8))
+            #expect(existing == Data("existing".utf8))
+        }
+    }
+
     @Test func detectsADestinationRootReplacedAfterThePreview() throws {
         try withTransferFixture { root, source, destinationRoot in
             let files = FileManager.default

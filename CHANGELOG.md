@@ -2,6 +2,8 @@
 
 ## Em desenvolvimento · v0.3
 
+- O launcher executa a movimentação do arquivo somente após aprovação explícita da prévia. O StogyCore revalida as duas pastas e o arquivo e usa renomeação exclusiva para preservar destinos ocupados.
+
 - A seleção de arquivo e destino no launcher agora abre a prévia do StogyCore com caminhos completos e ação de voltar. A prévia valida a origem e o destino em diretórios autorizados independentes e sinaliza colisões sem alterar arquivos.
 
 - O launcher permite cadastrar, recadastrar e remover pastas autorizadas pelo seletor do macOS. O StogyCore salva as novas autorizações no contêiner do app e recupera o acesso após a reabertura.
