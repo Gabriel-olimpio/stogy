@@ -13,9 +13,11 @@ enum NaturalTransferError: LocalizedError {
         case .unavailable:
             "O modelo local da Apple está indisponível. Use a busca ou um dos comandos dos exemplos."
         case .unsupportedRequest:
-            "Peça para mover, copiar ou renomear um único arquivo de Downloads."
+            "Peça para mover, copiar, renomear ou enviar ao Lixo um único arquivo de Downloads."
         case .needsNames(.rename):
             "Escreva o nome atual e o novo nome do arquivo, com as extensões desejadas."
+        case .needsNames(.trash):
+            "Informe o nome completo de um único arquivo de Downloads que deseja enviar ao Lixo."
         case .needsNames:
             "Escreva o nome completo de um arquivo, incluindo a extensão se houver, e o nome da pasta de destino."
         case .unsupportedInput:
@@ -44,7 +46,7 @@ enum NaturalTransferInterpreter {
         let explicitSourceOutsideDownloads: Bool
         @Guide(description: "Nomes completos dos arquivos solicitados, inclusive alternativas. Sem nomes inventados.")
         let filenames: [String]
-        @Guide(description: "Para renomear, copie cada novo nome inteiro, incluindo espaços internos e extensão. Para mover ou copiar, copie os nomes das pastas de destino. Inclua alternativas.")
+        @Guide(description: "Para renomear, copie cada novo nome inteiro, incluindo espaços internos e extensão. Para mover ou copiar, copie os nomes das pastas de destino. Em trash, devolva uma lista vazia. Inclua alternativas quando houver destinos ou nomes novos.")
         let targetNames: [String]
     }
 
@@ -53,9 +55,6 @@ enum NaturalTransferInterpreter {
         guard !text.isEmpty, text.utf8.count <= 2048, !text.contains("/"),
               !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else {
             throw NaturalTransferError.unsupportedInput
-        }
-        if FileCommand.action(in: text) == .trash {
-            throw NaturalTransferError.unsupportedRequest
         }
         guard #available(macOS 26.0, *) else { throw NaturalTransferError.unavailable }
         let model = SystemLanguageModel.default
@@ -67,13 +66,15 @@ enum NaturalTransferInterpreter {
             ou passar um arquivo de uma pasta para outra. Fazer uma cópia ou duplicar é copy e mantém
             o arquivo original. Renomear ou mudar o nome é rename e mantém o arquivo na mesma pasta.
             Em rename, filenames contém o nome atual e targetNames contém o nome novo, não uma pasta.
-            Enviar ao Lixo é trash.
+            Enviar ao Lixo, excluir ou apagar um arquivo é trash. Em trash, filenames contém
+            o nome atual e targetNames fica vazio. Esvaziar o Lixo ou apagar permanentemente é other.
             Nomes de pasta são rótulos: a ação vem do verbo e do pedido, não do nome da pasta.
             A origem é de onde o arquivo sai. Se o pedido só dá o destino, marque
             explicitSourceOutsideDownloads como falso. Não use o destino como origem.
             - "Guarde receita.pdf em Bolos." → move, false, [receita.pdf], [Bolos]
             - "Preciso de uma cópia de receita.pdf na pasta Bolos." → copy, false, [receita.pdf], [Bolos]
             - "Mude o nome de minuta.txt para minuta aprovada.txt." → rename, false, [minuta.txt], [minuta aprovada.txt]
+            - "Mova extrato.txt para a Lixeira." → trash, false, [extrato.txt], []
             - "Renomeie rascunho.md da pasta Documentos para versão final.md." → rename, true, [rascunho.md], [versão final.md]
             - "De Documentos, leve a.txt para Projetos." → move, true, [a.txt], [Projetos]
             - "Passe a.txt de Downloads para Bolos ou Viagem." → move, false, [a.txt], [Bolos, Viagem]
@@ -90,46 +91,75 @@ enum NaturalTransferInterpreter {
         case .move: action = .move
         case .copy: action = .copy
         case .rename: action = .rename
-        case .trash, .other: throw NaturalTransferError.unsupportedRequest
+        case .trash: action = .trash
+        case .other: throw NaturalTransferError.unsupportedRequest
         }
         guard extraction.filenames.count == 1, let file = extraction.filenames.first,
-              extraction.targetNames.count == 1, let target = extraction.targetNames.first else {
+              extraction.targetNames.count == (action == .trash ? 0 : 1) else {
             throw NaturalTransferError.needsNames(action)
         }
-        return try validatedTransfer(action: action, filename: file, targetName: target, in: text)
+        return try validatedTransfer(action: action, filename: file, targetName: extraction.targetNames.first, in: text)
     }
 
     static func validatedTransfer(
-        action: FileCommand.Action, filename: String, targetName: String, in request: String
+        action: FileCommand.Action, filename: String, targetName: String?, in request: String
     ) throws -> FileCommand {
-        guard action != .trash,
-              FileCommand.action(in: request).map({ $0 == action }) ?? true else {
-            throw NaturalTransferError.unsupportedRequest
-        }
-        guard let originalFile = originalName(filename, in: request),
-              let originalTarget = originalName(targetName, in: request),
-              let command = try? FileCommand(action: action, filename: originalFile, targetName: originalTarget) else {
+        guard let originalFile = originalName(filename, in: request) else {
             throw NaturalTransferError.needsNames(action)
         }
+        let originalTarget: String
+        let requestWithoutFilename = request.replacingOccurrences(of: originalFile, with: " ")
+        let instruction: String
+        if action == .trash {
+            guard targetName == nil else { throw NaturalTransferError.unsupportedRequest }
+            originalTarget = "Lixo"
+            instruction = requestWithoutFilename
+        } else {
+            guard let targetName, let name = originalName(targetName, in: request) else {
+                throw NaturalTransferError.needsNames(action)
+            }
+            originalTarget = name
+            instruction = requestWithoutFilename.replacingOccurrences(of: name, with: " ")
+        }
 
-        // Check the requested action independently of words that appear in a file or folder name.
-        let instruction = request.replacingOccurrences(of: originalFile, with: " ")
-            .replacingOccurrences(of: originalTarget, with: " ")
+        // Read action words outside item names. An explicit direction to Trash also overrides "mova".
         let copyWords = #"\b(?:copi(?:e|em|ar|a|as|ando)|cópias?|dupli(?:c(?:ar|a|atas?|ando)|qu(?:e|em)))\b"#
         let renameWords = #"\b(?:renome(?:ar|ie|ia|iem|ando)|(?:mud(?:e|ar)|troc(?:ar)|troque|alter(?:e|ar))\s+(?:(?:o|de)\s+)?nome)\b"#
         let options: String.CompareOptions = [.regularExpression, .caseInsensitive]
-        if (action != .copy && instruction.range(of: copyWords, options: options) != nil)
+        let trashLocation = #"\b(?:ao\s+lixo|(?:para\s+(?:o\s+)?|pr[ao]\s+|no\s+)lixo|(?:para\s+(?:a\s+)?|pra\s+|na\s+)lixeira)\b"#
+        let deletionWords = #"\b(?:exclu(?:a|am|ir)|apag(?:ue|uem|ar|a)|delet(?:e|em|ar|a)|descart(?:e|em|ar))\b"#
+        let targetIsTrash = ["lixo", "lixeira"].contains(originalTarget.lowercased())
+        let directedToTrash = (targetIsTrash ? requestWithoutFilename : instruction).range(of: trashLocation, options: options) != nil
+        let requestsTrash = directedToTrash || instruction.range(of: deletionWords, options: options) != nil
+        if let writtenAction = FileCommand.action(in: request), writtenAction != action,
+           !(writtenAction == .move && action == .trash && directedToTrash) {
+            throw NaturalTransferError.unsupportedRequest
+        }
+        if requestsTrash != (action == .trash)
+            || (action != .copy && instruction.range(of: copyWords, options: options) != nil)
             || (action != .rename && instruction.range(of: renameWords, options: options) != nil) {
             throw NaturalTransferError.unsupportedRequest
         }
-        if action == .rename {
+        if action == .trash {
+            let unsupportedTrash = #"\b(?:não|nunca|permanent\p{L}*|definitiv\p{L}*|irrevers\p{L}*|para\s+sempre|de\s+vez|esvazi(?:e|ar|ando)|todos|todas|arquivos|pastas|(?:a|uma|esta|essa)\s+pasta|sem\s+(?:usar|passar|enviar|mandar|colocar|mover|jogar))\b"#
+            if instruction.range(of: unsupportedTrash, options: options) != nil {
+                throw NaturalTransferError.unsupportedRequest
+            }
+        }
+        if action == .rename, originalFile == originalTarget {
+            throw NaturalTransferError.needsNames(.rename)
+        }
+        if action == .rename || action == .trash {
             let otherFolder = #"\b(?:da|na)\s+pasta\s+(?!(?:de\s+)?["“]?downloads\b)["“]?\p{L}"#
             if instruction.range(of: otherFolder, options: options) != nil {
                 throw NaturalTransferError.unsupportedRequest
             }
             if instruction.range(of: #"\bou\b"#, options: options) != nil {
-                throw NaturalTransferError.needsNames(.rename)
+                throw NaturalTransferError.needsNames(action)
             }
+        }
+        guard let command = try? FileCommand(action: action, filename: originalFile, targetName: originalTarget) else {
+            throw NaturalTransferError.needsNames(action)
         }
         return command
     }

@@ -78,9 +78,55 @@ struct NaturalTransferSmoke {
             in: "Renomeie Receita.pdf da pasta de Downloads para Bolo.pdf."
         )
         precondition(fromDownloads.action == .rename && fromDownloads.targetName == "Bolo.pdf")
+        do {
+            _ = try NaturalTransferInterpreter.validatedTransfer(
+                action: .rename, filename: "receita.pdf", targetName: "receita.pdf", in: "Renomeie receita.pdf."
+            )
+            preconditionFailure("O modelo reutilizou o nome original como destino de renomeação.")
+        } catch NaturalTransferError.needsNames(.rename) {
+        }
+        try checkTrashIntent()
         print("Nomes validados e troca de operação bloqueada.")
 
         if CommandLine.arguments.contains("--with-model") { try await measureModel() }
+    }
+
+    static func checkTrashIntent() throws {
+        for request in ["Quero mandar Receita.pdf para o Lixo.", "Mova Receita.pdf para a Lixeira.",
+                        "Exclua Receita.pdf."] {
+            let command = try NaturalTransferInterpreter.validatedTransfer(
+                action: .trash, filename: "receita.pdf", targetName: nil, in: request
+            )
+            precondition(command.action == .trash && command.filename == "Receita.pdf" && command.targetName == "Lixo")
+        }
+        let unsafeRequests = [
+            "Mova Receita.pdf para Arquivo.",
+            "Não exclua Receita.pdf.",
+            "Apague Receita.pdf permanentemente.",
+            "Apague Receita.pdf para sempre.",
+            "Exclua Receita.pdf sem enviar ao Lixo.",
+            "Exclua Receita.pdf da pasta Documentos.",
+            "Envie Receita.pdf ou Bolo.pdf ao Lixo.",
+            "Exclua todos os arquivos, incluindo Receita.pdf.",
+            "Apague a pasta Receita.pdf.",
+        ]
+        for request in unsafeRequests {
+            do {
+                _ = try NaturalTransferInterpreter.validatedTransfer(
+                    action: .trash, filename: "receita.pdf", targetName: nil, in: request
+                )
+                preconditionFailure("Pedido de Lixo inválido: \(request)")
+            } catch NaturalTransferError.unsupportedRequest {
+            } catch NaturalTransferError.needsNames(.trash) {
+            }
+        }
+        do {
+            _ = try NaturalTransferInterpreter.validatedTransfer(
+                action: .move, filename: "receita.pdf", targetName: "lixo", in: "Mova Receita.pdf para o Lixo."
+            )
+            preconditionFailure("Um pedido de Lixo virou movimentação comum.")
+        } catch NaturalTransferError.unsupportedRequest {
+        }
     }
 
     static func rejects(_ filename: String, _ folder: String, _ text: String) throws {
@@ -124,11 +170,20 @@ struct NaturalTransferSmoke {
             ("Renomeie o arquivo de Downloads recibo.pdf para recibo março.pdf.", "recibo.pdf", "recibo março.pdf"),
             ("Dê o nome guia-final.md ao arquivo guia.md.", "guia.md", "guia-final.md"),
         ]
+        let trashRequests = [
+            ("Quero mandar Receita antiga.pdf para o Lixo.", "Receita antiga.pdf"),
+            ("Jogue recibo.pdf na lixeira, por favor.", "recibo.pdf"),
+            ("Pode excluir o arquivo notas.txt?", "notas.txt"),
+            ("Mova foto.png para a Lixeira.", "foto.png"),
+            ("Apague rascunho.md de Downloads.", "rascunho.md"),
+            ("Envie “Agenda antiga.ics” ao Lixo.", "Agenda antiga.ics"),
+            ("Gostaria de descartar aula-01.pdf no Lixo.", "aula-01.pdf"),
+            ("Mande “Lista de compras.txt” pro lixo.", "Lista de compras.txt"),
+        ]
         let rejected = [
             "Mova os quatro arquivos baixados recentemente para Bolos.",
             "Mova receita.pdf e bolo.txt para Bolos.",
             "De Documentos, mova recibo.pdf para Finanças.",
-            "Envie recibo.pdf para o Lixo.",
             "Mova recibo.pdf.",
             "Mova esse arquivo para Bolos.",
             "Mova receita.pdf para Bolos ou Viagem.",
@@ -143,6 +198,14 @@ struct NaturalTransferSmoke {
             "Renomeie receita.pdf para bolo.pdf ou torta.pdf.",
             "Renomeie receita.pdf para bolo.pdf e depois mova bolo.pdf para Receitas.",
             "Renomeie notas.txt da pasta Documentos para arquivo.txt.",
+            "Apague recibo.pdf permanentemente.",
+            "Esvazie a Lixeira.",
+            "Jogue todos os PDFs baixados hoje no Lixo.",
+            "Envie receita.pdf ou bolo.txt ao Lixo.",
+            "Jogue notas.txt da pasta Documentos no Lixo.",
+            "Não exclua recibo.pdf.",
+            "Apague a pasta Receitas.",
+            "Copie receita.pdf para Bolos e jogue receita.pdf no Lixo.",
         ]
         let examples = try moves.map { text, file, folder in
             (text, try FileCommand(action: .move, filename: file, targetName: folder) as FileCommand?)
@@ -150,6 +213,8 @@ struct NaturalTransferSmoke {
             (text, try FileCommand(action: .copy, filename: file, targetName: folder) as FileCommand?)
         } + renames.map { text, file, target in
             (text, try FileCommand(action: .rename, filename: file, targetName: target) as FileCommand?)
+        } + trashRequests.map { text, file in
+            (text, try FileCommand(action: .trash, filename: file, targetName: "Lixo") as FileCommand?)
         } + rejected.map { ($0, nil) }
 
         let clock = ContinuousClock()
@@ -157,6 +222,7 @@ struct NaturalTransferSmoke {
         var correct = 0
         var correctCopies = 0
         var correctRenames = 0
+        var correctTrash = 0
         var correctRejections = 0
         for (index, example) in examples.enumerated() {
             let (text, expected) = example
@@ -176,6 +242,7 @@ struct NaturalTransferSmoke {
                 correct += 1
                 if expected?.action == .copy { correctCopies += 1 }
                 if expected?.action == .rename { correctRenames += 1 }
+                if expected?.action == .trash { correctTrash += 1 }
                 if expected == nil { correctRejections += 1 }
             } else {
                 print("Caso \(index + 1) divergente: \(text) → \(String(describing: actual))")
@@ -186,6 +253,6 @@ struct NaturalTransferSmoke {
         let median = (sorted[middle - 1] + sorted[middle]) / 2
         print("Modelo local: \(correct)/\(examples.count) casos, mediana \(String(format: "%.2f", median)) s.")
         print("Cópias: \(correctCopies)/\(copies.count). Renomeações: \(correctRenames)/\(renames.count).")
-        print("Rejeições: \(correctRejections)/\(rejected.count).")
+        print("Lixo: \(correctTrash)/\(trashRequests.count). Rejeições: \(correctRejections)/\(rejected.count).")
     }
 }

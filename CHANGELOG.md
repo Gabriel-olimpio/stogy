@@ -2,6 +2,8 @@
 
 ## Em desenvolvimento · v0.5
 
+- Adicionados pedidos em linguagem natural para enviar um arquivo de Downloads ao Lixo. O launcher mostra a origem e exige a confirmação pelo botão destrutivo.
+
 - Adicionados pedidos em linguagem natural para renomear um arquivo de Downloads. A prévia mostra os dois nomes e a pasta, e a confirmação revalida se o novo nome está livre.
 
 - Adicionados pedidos em linguagem natural para copiar um arquivo de Downloads. A cópia exige confirmação da prévia, preserva o original e recusa um destino ocupado.

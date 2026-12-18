@@ -71,10 +71,11 @@ Digite um pedido e escolha **Interpretar pedido** ou pressione **⌥Enter**.
 - `Quero guardar Receita.pdf na pasta Bolos.`
 - `Preciso de uma cópia de Receita.pdf na pasta Bolos.`
 - `Quero mudar o nome de Receita.pdf para Bolo final.pdf.`
+- `Quero mandar Receita antiga.pdf para o Lixo.`
 
 Use o nome completo de um arquivo de Downloads. Para mover ou copiar, informe a pasta autorizada. Se houver pastas com o mesmo nome, o Stogy pede que você escolha o caminho correto. Para renomear, informe o novo nome completo, com a extensão desejada. A prévia de renomeação mostra o nome atual, o novo nome e a pasta.
 
-Confirme pelo botão da ação ou com **⌘Enter**. **Esc** cancela a interpretação ou volta à edição da prévia. A cópia preserva o original. Se o nome de destino estiver ocupado, a cópia ou a renomeação é recusada. Com Apple Intelligence indisponível, a busca manual e os comandos escritos abaixo continuam disponíveis.
+Confirme a movimentação, a cópia ou a renomeação pelo botão da ação ou com **⌘Enter**. Para o Lixo, revise o arquivo e confirme pelo botão destrutivo **Enviar 1 arquivo ao Lixo**. **Esc** cancela a interpretação ou volta à edição da prévia. A cópia preserva o original. Se o nome de destino estiver ocupado, a cópia ou a renomeação é recusada. Com Apple Intelligence indisponível, a busca manual e os comandos escritos abaixo continuam disponíveis.
 
 ## Comandos escritos da v0.4
 

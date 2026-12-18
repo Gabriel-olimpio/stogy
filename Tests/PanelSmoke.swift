@@ -12,6 +12,7 @@ struct PanelSmoke {
                 try await checkMoveSelection()
                 if !CommandLine.arguments.contains("--move-only") {
                     try await checkPanel()
+                    try await checkNaturalTrash()
                     try await checkConflictPanel()
                     try await checkDismissedRecovery()
                 }
@@ -168,6 +169,82 @@ struct PanelSmoke {
         press("\u{1b}", keyCode: 53, in: panel)
         precondition(files.fileExists(atPath: source.appendingPathComponent("Relatório.pdf").path))
         print("Prévia de renomeação em linguagem natural, cancelamento e fallback OK")
+    }
+
+    @MainActor
+    static func checkNaturalTrash() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let downloads = root.appendingPathComponent("Downloads", isDirectory: true)
+        let mockTrash = root.appendingPathComponent("Lixo simulado", isDirectory: true)
+        try files.createDirectory(at: downloads, withIntermediateDirectories: true)
+        try files.createDirectory(at: mockTrash, withIntermediateDirectories: true)
+        guard let canonicalPath = realpath(downloads.path, nil) else { throw POSIXError(.ENOENT) }
+        defer { free(canonicalPath) }
+        let canonicalDownloads = URL(fileURLWithPath: String(cString: canonicalPath), isDirectory: true)
+        let source = canonicalDownloads.appendingPathComponent("Rascunho.txt")
+        let trashed = mockTrash.appendingPathComponent(source.lastPathComponent)
+        let contents = Data("arquivo fictício".utf8)
+        try contents.write(to: source)
+        let suite = "com.stogy.tests.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let command = try FileCommand(action: .trash, filename: "Rascunho.txt", targetName: "Lixo")
+        let picker = FolderPicker(defaults: defaults, bookmarks: FolderBookmarkStore(directory: root),
+                                  interpretTransfer: { _ in command },
+                                  sendToTrash: { plan, approved in
+            precondition(approved && plan.source == source)
+            try FileManager.default.moveItem(at: plan.source, to: trashed)
+            return trashed
+        })
+        let panel = SearchPanel(downloadsDirectory: canonicalDownloads, folderPicker: picker)
+        defer { panel.orderOut(nil) }
+        panel.show()
+        guard let editor = panel.firstResponder as? NSTextView else { fatalError("Campo sem foco") }
+        editor.insertText("Quero mandar Rascunho.txt para o Lixo.", replacementRange: NSRange(location: 0, length: 0))
+
+        func preview() async throws {
+            press("\r", keyCode: 36, in: panel, modifiers: .option)
+            let deadline = Date().addingTimeInterval(2)
+            while Date() < deadline {
+                if case .ready = picker.transferReview { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            guard case .ready(let plan) = picker.transferReview else { fatalError("Prévia do Lixo indisponível") }
+            precondition(plan.action == .trash && plan.paths.source == source && plan.paths.destination == nil)
+        }
+
+        try await preview()
+        press("\r", keyCode: 36, in: panel)
+        press("\r", keyCode: 36, in: panel, modifiers: .command)
+        precondition(files.fileExists(atPath: source.path) && !files.fileExists(atPath: trashed.path))
+        press("\u{1b}", keyCode: 53, in: panel)
+        precondition(picker.transferReview == nil)
+
+        try await preview()
+        panel.contentView?.layoutSubtreeIfNeeded()
+        let buttonCenter = NSPoint(x: panel.frame.width - 85, y: 28)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = NSEvent.mouseEvent(
+                with: type, location: buttonCenter, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                pressure: type == .leftMouseDown ? 1 : 0
+            )!
+            NSApp.postEvent(event, atStart: false)
+        }
+        let deadline = Date().addingTimeInterval(2)
+        while Date() < deadline {
+            if case .completed = picker.transferReview { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard case .completed(let result, .trash) = picker.transferReview else {
+            fatalError("O botão destrutivo não concluiu o envio simulado")
+        }
+        precondition(result == trashed && !files.fileExists(atPath: source.path))
+        let preserved = try Data(contentsOf: trashed)
+        precondition(preserved == contents)
+        print("Enter e ⌘Enter bloqueados. Envio ao Lixo simulado confirmado pelo botão destrutivo.")
     }
 
     @MainActor

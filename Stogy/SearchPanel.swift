@@ -621,7 +621,7 @@ private struct SearchContent: View {
                     Label("Interpretar pedido", systemImage: "sparkles")
                 }
                 .buttonStyle(LauncherButtonStyle())
-                .help("Interpretar um pedido para mover, copiar ou renomear um arquivo (⌥Enter)")
+                .help("Interpretar um pedido sobre um arquivo (⌥Enter)")
                 .accessibilityHint("Pressione Option e Enter para interpretar")
                 .disabled(picker.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 let isCommand = FileCommand.action(in: picker.query) != nil
