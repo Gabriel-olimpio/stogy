@@ -66,7 +66,7 @@ Se o Xcode exibir **Missing package product 'StogyCore'**, feche as janelas em q
 
 ## Comandos escritos da v0.4
 
-Abra o launcher com **⌃⌥Espaço** e digite um comando como este.
+Abra o launcher com **⌃⌥Espaço**. O painel acompanha a aparência clara ou escura do macOS. Digite um comando ou clique em um exemplo para preencher o campo e editar os nomes antes de revisar.
 
 ```text
 mova "Relatório.pdf" para "Receitas"
@@ -81,6 +81,16 @@ Pressione **Enter** para revisar. Se houver pastas com o mesmo nome, selecione o
 A cópia preserva o original. O Stogy grava a cópia em um arquivo temporário no destino e só publica o resultado completo se o nome estiver livre. Se surgir um arquivo com o mesmo nome depois da prévia, a cópia é recusada e o arquivo existente é preservado.
 
 A renomeação mantém o arquivo na mesma pasta. O StogyCore revalida a origem na confirmação e usa renomeação exclusiva. Se o novo nome estiver ocupado, a operação é recusada e os arquivos são preservados.
+
+### Enviar um arquivo ao Lixo
+
+```text
+envie "Relatório.pdf" ao Lixo
+```
+
+Use `envie` ou `enviar` com o nome completo de um arquivo de Downloads entre aspas. O destino pode ser escrito como `ao Lixo` ou `para o Lixo`. Pressione **Enter** para ver o arquivo, sua origem e o alcance da ação. Confirme pelo botão destrutivo **Enviar 1 arquivo ao Lixo**. **Esc** volta para a edição.
+
+O StogyCore revalida o arquivo antes de enviá-lo ao Lixo do macOS. A prova do launcher com App Sandbox usou arquivos fictícios e substituiu o Lixo do macOS por uma pasta temporária. Verificou cancelamento, atalhos sem efeito na revisão, origem substituída e envio após confirmação pelo botão.
 
 ## Selecionar arquivos e pastas manualmente
 
@@ -116,7 +126,7 @@ xcrun swiftc -swift-version 6 -I "$stogy_products" "$stogy_products/StogyCore.o"
 xcrun swiftc -swift-version 6 -I "$stogy_products" "$stogy_products/StogyCore.o" \
   Stogy/Download.swift Stogy/DownloadPicker.swift \
   Stogy/DestinationFolder.swift Stogy/DownloadMove.swift Stogy/FolderPicker.swift \
-  Stogy/SearchPanel.swift Stogy/TransferPreviewView.swift Tests/PanelSmoke.swift \
+  Stogy/LauncherAppearance.swift Stogy/SearchPanel.swift Stogy/TransferPreviewView.swift Tests/PanelSmoke.swift \
   -o "$stogy_build/PanelSmoke" && "$stogy_build/PanelSmoke"
 ```
 

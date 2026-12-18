@@ -43,7 +43,7 @@ Paleta conceitual (somente referência visual; utilizar cores semânticas adapta
 | Divider | #303034 | #DADAE0 |
 | Accent (proposta provisória) | #A7B5FF | #4658B7 |
 
-A preferência de cor da marca ainda não foi aprovada. No primeiro protótipo, usar `Color.primary`, `Color.secondary`, `Color.accentColor`, cores de sistema e assets com variantes Any/Dark quando necessário. Não fixar modo escuro. Usar vermelho apenas para ações destrutivas/erros, verde para sucesso e amarelo/laranja para alertas; sempre acompanhar de texto/ícone. Validar contraste, foco e legibilidade. Material/translucidez é opcional; preferir uma única camada de material no painel, com fallback opaco em Reduce Transparency. Evitar aplicar Liquid Glass em todos os itens, blur manual, gradientes decorativos, sombras pesadas e cartões dentro de cartões.
+Na revisão visual da v0.4, o launcher usa fundo carvão e ação principal violeta no modo escuro, e fundo claro com ação principal azul no modo claro. O texto usa `Color.primary` e `Color.secondary`. Não fixar modo escuro. Usar vermelho apenas para ações destrutivas/erros, verde para sucesso e amarelo/laranja para alertas; sempre acompanhar de texto/ícone. Validar contraste, foco e legibilidade. Material/translucidez é opcional; preferir uma única camada de material no painel, com fallback opaco em Reduce Transparency. Evitar aplicar Liquid Glass em todos os itens, blur manual, gradientes decorativos, sombras pesadas e cartões dentro de cartões.
 
 ## 3. Estrutura visual
 

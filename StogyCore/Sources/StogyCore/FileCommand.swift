@@ -5,12 +5,14 @@ public struct FileCommand: Equatable, Sendable {
         case move
         case copy
         case rename
+        case trash
 
         public var example: String {
             switch self {
             case .move: #"mova "Relatório.pdf" para "Receitas""#
             case .copy: #"copie "Relatório.pdf" para "Receitas""#
             case .rename: #"renomeie "Relatório.pdf" para "Relatório final.pdf""#
+            case .trash: #"envie "Relatório.pdf" ao Lixo"#
             }
         }
     }
@@ -34,6 +36,7 @@ public struct FileCommand: Equatable, Sendable {
         case "mova", "mover": return .move
         case "copie", "copiar": return .copy
         case "renomeie", "renomear": return .rename
+        case "envie", "enviar": return .trash
         default: return nil
         }
     }
@@ -43,18 +46,25 @@ public struct FileCommand: Equatable, Sendable {
         options: .caseInsensitive
     )
 
+    private static let trashSyntax = try? NSRegularExpression(
+        pattern: #"\A[a-z]+[ \t]+(?:"([^"]+)"|“([^”]+)”)[ \t]+(?:ao|para[ \t]+o)[ \t]+lixo\z"#,
+        options: .caseInsensitive
+    )
+
     public init(parsing input: String) throws {
         let command = input.trimmingCharacters(in: .whitespacesAndNewlines)
         let fullRange = NSRange(command.startIndex..<command.endIndex, in: command)
-        guard let action = Self.action(in: command),
-              let match = Self.syntax?.firstMatch(in: command, range: fullRange) else {
+        guard let action = Self.action(in: command) else { throw ParseError.invalidSyntax }
+        let syntax = action == .trash ? Self.trashSyntax : Self.syntax
+        guard let match = syntax?.firstMatch(in: command, range: fullRange) else {
             throw ParseError.invalidSyntax
         }
         func capturedName(_ straight: Int, _ curly: Int) -> Substring? {
             let range = Range(match.range(at: straight), in: command) ?? Range(match.range(at: curly), in: command)
             return range.map { command[$0] }
         }
-        guard let file = capturedName(1, 2), let target = capturedName(3, 4) else {
+        let target = action == .trash ? Substring("Lixo") : capturedName(3, 4)
+        guard let file = capturedName(1, 2), let target else {
             throw ParseError.invalidSyntax
         }
         guard Self.isName(file), Self.isName(target) else { throw ParseError.invalidName }

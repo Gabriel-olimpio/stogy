@@ -36,7 +36,10 @@ struct PanelSmoke {
         defer { defaults.removePersistentDomain(forName: suite) }
         let bookmarks = FolderBookmarkStore(directory: folder.appendingPathComponent("Bookmarks"))
         let folderPicker = FolderPicker(defaults: defaults, bookmarks: bookmarks)
-        let panel = SearchPanel(downloadsDirectory: folder, folderPicker: folderPicker)
+        guard let canonicalPath = realpath(folder.path, nil) else { throw POSIXError(.ENOENT) }
+        defer { free(canonicalPath) }
+        let source = URL(fileURLWithPath: String(cString: canonicalPath), isDirectory: true)
+        let panel = SearchPanel(downloadsDirectory: source, folderPicker: folderPicker)
 
         for cycle in 1...2 {
             if cycle == 2 {
@@ -89,6 +92,27 @@ struct PanelSmoke {
             precondition(!panel.isVisible, "Esc não fechou o painel")
             print("Ciclo \(cycle): foco, filtro, setas, Enter e Esc OK")
         }
+        panel.show()
+        let initialSize = panel.frame.size
+        guard let editor = panel.firstResponder as? NSTextView else {
+            fatalError("Campo sem foco antes da revisão")
+        }
+        editor.insertText(#"renomeie "Relatório.pdf" para "Relatório final.pdf""#,
+                          replacementRange: NSRange(location: 0, length: 0))
+        press("\r", keyCode: 36, in: panel)
+        let reviewDeadline = Date().addingTimeInterval(2)
+        while Date() < reviewDeadline {
+            if case .ready = folderPicker.transferReview { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard case .ready = folderPicker.transferReview else {
+            fatalError("Prévia de renomeação indisponível: \(String(describing: folderPicker.transferReview))")
+        }
+        panel.contentView?.layoutSubtreeIfNeeded()
+        precondition(panel.frame.size == initialSize, "A prévia redimensionou o painel")
+        press("\u{1b}", keyCode: 53, in: panel)
+        press("\u{1b}", keyCode: 53, in: panel)
+        print("Prévia de renomeação preservou o tamanho do painel")
     }
 
     @MainActor

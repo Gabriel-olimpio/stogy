@@ -1,3 +1,4 @@
+import StogyCore
 import SwiftUI
 
 @MainActor
@@ -68,49 +69,72 @@ final class DownloadPicker: ObservableObject {
 
 struct DownloadResults: View {
     @ObservedObject var picker: DownloadPicker
+    let useExample: (FileCommand.Action) -> Void
 
     var body: some View {
-        Group {
-            if picker.matches.isEmpty {
-                Text(picker.message)
-                    .foregroundStyle(.secondary)
-                    .padding(20)
-            } else {
-                ScrollViewReader { scroll in
-                    ScrollView {
-                        LazyVStack(spacing: 4) {
-                            ForEach(picker.matches) { file in
-                                row(for: file)
-                            }
-                        }
-                        .padding(8)
+        ScrollViewReader { scroll in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    if picker.query.isEmpty {
+                        examples
+                        LauncherLabel(text: "Downloads").padding(.top, 8)
+                    } else if !picker.matches.isEmpty {
+                        LauncherLabel(text: "Arquivos encontrados")
                     }
-                    .task(id: picker.highlighted) {
-                        if let id = picker.highlighted { scroll.scrollTo(id) }
+                    if picker.matches.isEmpty {
+                        Text(picker.message)
+                            .font(.system(size: 13))
+                            .foregroundStyle(.secondary)
+                            .padding(.vertical, 12)
+                    } else {
+                        ForEach(picker.matches) { file in
+                            row(for: file)
+                        }
                     }
                 }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+            }
+            .onChange(of: picker.highlighted) { previous, current in
+                if previous != nil, let current { scroll.scrollTo(current) }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private var examples: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            LauncherLabel(text: "Exemplos de comandos")
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 245), spacing: 8)], spacing: 8) {
+                example(.move)
+                example(.copy)
+                example(.rename)
+                example(.trash)
+            }
+        }
+    }
+
+    private func example(_ action: FileCommand.Action) -> some View {
+        Button {
+            useExample(action)
+        } label: {
+            LauncherRow(icon: action.launcherSymbol, title: action.example, height: 42, wrapsText: true)
+        }
+        .buttonStyle(.plain)
+        .help(action.example)
+        .accessibilityHint("Preenche o campo com este exemplo")
+    }
+
     private func row(for file: Download) -> some View {
-        let isHighlighted = picker.highlighted == file.id
+        let selected = picker.highlighted == file.id
         return Button {
             picker.highlighted = file.id
         } label: {
-            Label(file.name, systemImage: "doc")
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .background(isHighlighted ? Color.accentColor.opacity(0.2) : .clear,
-                            in: RoundedRectangle(cornerRadius: 8))
-                .contentShape(Rectangle())
+            LauncherRow(icon: "doc", title: file.name, selected: selected)
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(isHighlighted ? .isSelected : [])
+        .help(file.name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .id(file.id)
     }
 }

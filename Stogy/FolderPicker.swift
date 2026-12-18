@@ -11,24 +11,27 @@ final class FolderPicker: ObservableObject {
         case move(MovePlan, baseID: UUID)
         case copy(CopyPlan, baseID: UUID)
         case rename(RenamePlan)
+        case trash(TrashPlan)
 
         var action: FileCommand.Action {
             switch self {
             case .move: .move
             case .copy: .copy
             case .rename: .rename
+            case .trash: .trash
             }
         }
 
-        var paths: (source: URL, destination: URL) {
+        var paths: (source: URL, destination: URL?) {
             switch self {
             case .move(let plan, _): (plan.source, plan.destination)
             case .copy(let plan, _): (plan.source, plan.destination)
             case .rename(let plan): (plan.source, plan.destination)
+            case .trash(let plan): (plan.source, nil)
             }
         }
 
-        func execute(using bases: [FolderBase]) throws -> URL {
+        func execute(using bases: [FolderBase], sendToTrash: (TrashPlan, Bool) throws -> URL?) throws -> URL? {
             switch self {
             case .move(let plan, let baseID):
                 try withDestinationScope(in: bases, id: baseID) {
@@ -40,6 +43,8 @@ final class FolderPicker: ObservableObject {
                 }
             case .rename(let plan):
                 try renameFile(plan, approved: true)
+            case .trash(let plan):
+                try sendToTrash(plan, true)
             }
         }
 
@@ -56,7 +61,7 @@ final class FolderPicker: ObservableObject {
     }
 
     private enum CommandResolution: Sendable {
-        case rename(RenamePlan)
+        case review(ReviewedTransfer)
         case destinations(Download, [DestinationFolder], unavailable: Set<UUID>)
     }
 
@@ -66,7 +71,7 @@ final class FolderPicker: ObservableObject {
         case preparing
         case ready(ReviewedTransfer)
         case executing(FileCommand.Action)
-        case completed(URL, FileCommand.Action)
+        case completed(URL?, FileCommand.Action)
         case failed(String)
     }
 
@@ -110,9 +115,15 @@ final class FolderPicker: ObservableObject {
             guard let file = files.first else { throw CommandLookupError.missingFile }
             guard files.count == 1 else { throw CommandLookupError.ambiguousFile }
             try Task.checkCancellation()
-            if command.action == .rename {
+            switch command.action {
+            case .rename:
                 let sourceRoot = try Download.directory(downloadsDirectory)
-                return .rename(try prepareRename(from: file.url, toName: command.targetName, within: sourceRoot))
+                return .review(.rename(try prepareRename(from: file.url, toName: command.targetName, within: sourceRoot)))
+            case .trash:
+                let sourceRoot = try Download.directory(downloadsDirectory)
+                return .review(.trash(try prepareTrash(from: file.url, within: sourceRoot)))
+            case .move, .copy:
+                break
             }
             let inventory = try DestinationInventory.load(bases: bases, includeSubfolders: true)
             let destinations = inventory.folders.filter { $0.name == command.targetName }
@@ -123,8 +134,8 @@ final class FolderPicker: ObservableObject {
             let result = await withTaskCancellationHandler { await work.result } onCancel: { work.cancel() }
             guard !Task.isCancelled else { return }
             switch result {
-            case .success(.rename(let plan)):
-                transferReview = .ready(.rename(plan))
+            case .success(.review(let plan)):
+                transferReview = .ready(plan)
             case .success(.destinations(let file, let destinations, let unavailable)):
                 self.unavailable = unavailable
                 if destinations.count == 1, let folder = destinations.first {
@@ -134,9 +145,8 @@ final class FolderPicker: ObservableObject {
                     transferReview = .choosingDestination(name: command.targetName, source: file, action: command.action)
                 }
             case .failure(let error):
-                let fallback = command.action == .rename
-                    ? "Não foi possível preparar a renomeação." : "Não foi possível localizar o arquivo e a pasta."
-                transferReview = .failed(Self.transferMessage(for: error, action: command.action, fallback: fallback))
+                transferReview = .failed(Self.transferMessage(for: error, action: command.action,
+                                                               fallback: "Não foi possível preparar a prévia."))
             }
         }
     }
@@ -177,8 +187,8 @@ final class FolderPicker: ObservableObject {
                 let plan = try prepareCopy(from: download.url, into: folder.url, withinSource: sourceRoot,
                                            withinDestination: destinationRoot)
                 return ReviewedTransfer.copy(plan, baseID: base.id)
-            case .rename:
-                // Commands that rename are resolved in Downloads, without a destination folder choice.
+            case .rename, .trash:
+                // These commands only resolve the source file in Downloads.
                 throw FileCommand.ParseError.invalidSyntax
             }
         }
@@ -193,12 +203,14 @@ final class FolderPicker: ObservableObject {
         }
     }
 
-    func confirmReview() {
-        guard screen == .destinations, !loading, !moving, case .ready(let plan) = transferReview else { return }
+    func confirmReview(destructive: Bool = false) {
+        guard screen == .destinations, !loading, !moving, case .ready(let plan) = transferReview,
+              (plan.action == .trash) == destructive else { return }
 
         transferReview = .executing(plan.action)
         let bases = self.bases
-        runFileOperation({ try plan.execute(using: bases) }) { result in
+        let sendToTrash = self.sendToTrash
+        runFileOperation({ try plan.execute(using: bases, sendToTrash: sendToTrash) }) { result in
             switch result {
             case .success(let destination): self.transferReview = .completed(destination, plan.action)
             case .failure(let error):
@@ -234,17 +246,19 @@ final class FolderPicker: ObservableObject {
             "O arquivo de origem mudou ou está indisponível. Volte e selecione o arquivo novamente."
         case MoveError.destinationChanged, MoveError.invalidDestinationDirectory, MoveError.outsideAuthorizedDirectory:
             "A pasta de destino mudou ou está indisponível. Escolha uma pasta autorizada e revise novamente."
+        case let failure as TrashError:
+            failure.localizedDescription
         case let failure as CopyError:
             switch failure {
             case .stagingFileChanged: "O arquivo temporário da cópia mudou. Revise a operação novamente."
             case .stagingCleanupFailed: "A cópia foi interrompida. Pode haver um arquivo temporário no destino."
             }
         case let denied as CocoaError where [.fileReadNoPermission, .fileWriteNoPermission].contains(denied.code):
-            action == .rename
+            action == .rename || action == .trash
                 ? "Sem acesso ao arquivo. Confira as permissões da pasta Downloads e do arquivo."
                 : "Sem acesso ao arquivo ou à pasta. Confira a autorização em Configurar pastas."
         case let denied as POSIXError where denied.code == .EPERM || denied.code == .EACCES:
-            action == .rename
+            action == .rename || action == .trash
                 ? "Sem acesso ao arquivo. Confira as permissões da pasta Downloads e do arquivo."
                 : "Sem acesso ao arquivo ou à pasta. Confira a autorização em Configurar pastas."
         case let error as POSIXError where error.code == .EXDEV:
@@ -312,6 +326,7 @@ final class FolderPicker: ObservableObject {
     private(set) var query = ""
     private let defaults: UserDefaults
     private let bookmarks: FolderBookmarkStore
+    private let sendToTrash: @Sendable (TrashPlan, Bool) throws -> URL?
     private var folders: [DestinationFolder] = []
     private var loadTask: Task<Void, Never>?
     private var reviewTask: Task<Void, Never>?
@@ -321,10 +336,12 @@ final class FolderPicker: ObservableObject {
         bookmarks: FolderBookmarkStore = FolderBookmarkStore(
             directory: URL.applicationSupportDirectory
                 .appendingPathComponent("Stogy/Bookmarks", isDirectory: true)
-        )
+        ),
+        sendToTrash: @escaping @Sendable (TrashPlan, Bool) throws -> URL? = StogyCore.trashFile
     ) {
         self.defaults = defaults
         self.bookmarks = bookmarks
+        self.sendToTrash = sendToTrash
         bases = FolderBase.load(from: defaults)
         refreshBases()
     }
@@ -448,47 +465,49 @@ struct DestinationResults: View {
     let configure: () -> Void
 
     var body: some View {
-        VStack(spacing: 8) {
-            if !picker.loading && (!picker.unavailable.isEmpty || picker.needsWriteAccess) {
-                HStack {
+        VStack(spacing: 10) {
+            if !picker.unavailable.isEmpty || picker.needsWriteAccess {
+                HStack(spacing: 10) {
+                    LauncherGlyph(symbol: "exclamationmark.circle", tone: .warning)
                     Text(picker.needsWriteAccess ? "Recadastre as pastas-base com acesso só de leitura."
-                                                : "Há pastas-base indisponíveis.").foregroundStyle(.secondary)
+                                                : "Há pastas-base indisponíveis.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                    Spacer()
                     Button("Configurar pastas", action: configure)
+                        .buttonStyle(LauncherButtonStyle())
                 }
-                .padding(.top, 8)
+                .padding(8)
+                .modifier(LauncherSurface())
+                .padding(.horizontal, 18)
+                .padding(.top, 10)
             }
             if let folder = picker.chosen {
-                VStack(spacing: 8) {
-                    Text("Destino selecionado").foregroundStyle(.secondary)
-                    Text(folder.name).font(.headline)
-                    Text(folder.path).textSelection(.enabled)
-                    if picker.moving {
-                        ProgressView("Movendo…").controlSize(.small)
-                    }
-                    if let error = picker.moveError {
-                        Text(error).foregroundStyle(.red)
-                    }
-                }
-                .padding(16)
-                .frame(maxHeight: .infinity)
+                LauncherStatus(title: statusTitle, detail: picker.moveError ?? folder.path,
+                               symbol: picker.moveError == nil ? "folder" : "exclamationmark.triangle",
+                               tone: picker.moveError == nil ? .accent : .destructive, busy: picker.moving)
             } else if picker.bases.isEmpty {
-                VStack(spacing: 8) {
+                VStack(spacing: 10) {
+                    LauncherGlyph(symbol: "folder.badge.plus", tone: .accent, size: 40)
                     Text("Cadastre uma pasta-base para buscar destinos.")
+                        .foregroundStyle(.secondary)
                     Button("Configurar pastas", action: configure)
+                        .buttonStyle(LauncherButtonStyle(kind: .primary))
                 }
                 .frame(maxHeight: .infinity)
             } else if picker.matches.isEmpty {
-                Text(emptyMessage).foregroundStyle(.secondary)
-                    .frame(maxHeight: .infinity)
+                LauncherStatus(title: emptyMessage, symbol: "folder", busy: picker.loading)
             } else {
                 ScrollViewReader { scroll in
                     ScrollView {
-                        LazyVStack(spacing: 4) {
+                        LazyVStack(alignment: .leading, spacing: 8) {
+                            LauncherLabel(text: "Pastas de destino")
                             ForEach(picker.matches) { folder in
                                 row(for: folder)
                             }
                         }
-                        .padding(8)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 12)
                     }
                     .task(id: picker.highlighted) {
                         if let id = picker.highlighted { scroll.scrollTo(id) }
@@ -497,6 +516,11 @@ struct DestinationResults: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var statusTitle: String {
+        if picker.moveError != nil { return "Movimentação interrompida" }
+        return picker.moving ? "Movendo arquivo…" : "Destino selecionado"
     }
 
     private var emptyMessage: String {
@@ -510,20 +534,8 @@ struct DestinationResults: View {
         return Button {
             picker.highlighted = folder.id
         } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Label(folder.name, systemImage: "folder")
-                Text(folder.path)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .truncationMode(.middle)
-            }
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(selected ? Color.accentColor.opacity(0.2) : .clear,
-                        in: RoundedRectangle(cornerRadius: 8))
-            .contentShape(Rectangle())
+            LauncherRow(icon: "folder.fill", title: folder.name, detail: folder.path,
+                        selected: selected, wrapsText: true)
         }
         .help(folder.path)
         .buttonStyle(.plain)
@@ -538,47 +550,82 @@ struct FolderSettings: View {
     let done: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Pastas-base").font(.headline)
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                LauncherGlyph(symbol: "gearshape", tone: .accent, size: 38)
+                Text("Pastas autorizadas")
+                    .font(.system(size: 18, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("Adicionar pasta") { selectFolder(nil) }
-                Button("Voltar", action: done)
             }
-            if let error = picker.settingsError {
-                Text(error).foregroundStyle(.red)
-            }
-            if picker.bases.isEmpty {
-                Text("As pastas cadastradas e suas subpastas aparecem na busca de destinos.")
-                    .foregroundStyle(.secondary)
-                Spacer()
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
+            .padding(18)
+            Divider().opacity(0.6)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    if let error = picker.settingsError {
+                        Label(error, systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.red)
+                    }
+                    if picker.bases.isEmpty {
+                        Text("Adicione uma pasta para que ela e suas subpastas apareçam na busca de destinos.")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.secondary)
+                            .padding(.vertical, 8)
+                    } else {
                         ForEach(picker.bases) { base in
-                            HStack {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(base.path).lineLimit(2).truncationMode(.middle)
-                                    if !base.allowsWriting {
-                                        Text("Recadastre para permitir movimentos").font(.caption).foregroundStyle(.secondary)
-                                    } else if picker.unavailable.contains(base.id) {
-                                        Text("Pasta indisponível").font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                                .help(base.path)
-                                Spacer()
-                                if !base.allowsWriting || picker.unavailable.contains(base.id) {
-                                    Button("Recadastrar") { selectFolder(base.id) }
-                                }
-                                Button("Remover") { picker.remove(base) }
-                                    .accessibilityLabel("Remover \(base.path)")
-                            }
+                            folderRow(base)
                         }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(18)
             }
+            Divider().opacity(0.6)
+            HStack {
+                Button("Voltar", action: done).buttonStyle(LauncherButtonStyle())
+                Spacer()
+                Button {
+                    selectFolder(nil)
+                } label: {
+                    Label("Adicionar pasta", systemImage: "plus")
+                }
+                .buttonStyle(LauncherButtonStyle(kind: .primary))
+            }
+            .padding(.horizontal, 18)
+            .frame(minHeight: 56)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func folderRow(_ base: FolderBase) -> some View {
+        let unavailable = picker.unavailable.contains(base.id)
+        return HStack(spacing: 10) {
+            LauncherGlyph(symbol: "folder.fill", tone: .accent)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(URL(fileURLWithPath: base.path).lastPathComponent)
+                    .font(.system(size: 13, weight: .medium))
+                Text(base.path)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                if !base.allowsWriting || unavailable {
+                    Text(!base.allowsWriting ? "Recadastre para permitir movimentos" : "Pasta indisponível")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .lineLimit(2)
+            .truncationMode(.middle)
+            .help(base.path)
+            Spacer(minLength: 4)
+            if !base.allowsWriting || unavailable {
+                Button("Recadastrar") { selectFolder(base.id) }
+                    .buttonStyle(LauncherButtonStyle())
+            }
+            Button("Remover") { picker.remove(base) }
+                .buttonStyle(LauncherButtonStyle())
+                .accessibilityLabel("Remover \(base.path)")
+        }
+        .padding(10)
+        .modifier(LauncherSurface())
     }
 }

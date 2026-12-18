@@ -40,8 +40,22 @@ import Testing
     }
 
     @Test(arguments: [
+        #"envie "Relatório.pdf" ao Lixo"#,
+        #"  ENVIAR   “Relatório.pdf” PARA O LIXO  "#
+    ])
+    func parsesOneFileForTheTrash(_ input: String) throws {
+        let command = try FileCommand(parsing: input)
+        #expect(FileCommand.action(in: input) == .trash)
+        #expect(command.action == .trash)
+        #expect(command.filename == "Relatório.pdf")
+    }
+
+    @Test(arguments: [
         "mova Relatório.pdf para Receitas",
         #"apague "Relatório.pdf" para "Receitas""#,
+        #"envie "a.txt" e "b.txt" ao Lixo"#,
+        #"envie "a.txt" para "Receitas""#,
+        #"envie "a.txt" ao Lixo e esvazie"#,
         #"renomeie "a.txt" e "b.txt" para "novo.txt""#,
         #"renomeie "a.txt" para "novo.txt" e substitua o existente"#,
         #"copie "a.txt" e "b.txt" para "Receitas""#,
@@ -56,6 +70,7 @@ import Testing
 
     @Test(arguments: [
         #"mova "../a.txt" para "Receitas""#,
+        #"envie "../a.txt" ao Lixo"#,
         #"copie "a.txt" para "Pessoal/Receitas""#,
         #"renomeie "a.txt" para "Pessoal/novo.txt""#,
         #"renomeie "a.txt" para "..""#,

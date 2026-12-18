@@ -34,6 +34,7 @@ O Stogy é um organizador de arquivos local-first para macOS. Cada versão abaix
 - A prova com App Sandbox usa arquivos fictícios para validar sintaxe inválida, arquivo ausente, pasta fora do escopo, edição, escolha de destino ambíguo e movimentação confirmada.
 - O launcher aceita o comando escrito de cópia com prévia e confirmação explícita. A prova com App Sandbox verificou que a cópia preserva o original e recusa colisões que surgem após a prévia.
 - O launcher aceita o comando escrito de renomeação e mostra o nome atual e o novo na mesma pasta. A prova com App Sandbox verifica origem substituída, nome ocupado antes ou depois da prévia e renomeação confirmada.
-- Próximo incremento proposto. Adicionar o comando escrito para enviar um arquivo ao Lixo com revisão e confirmação destrutiva explícita.
+- O comando escrito de envio ao Lixo revisa um arquivo de Downloads e exige o botão destrutivo para executar. A prova com App Sandbox usou uma pasta temporária como Lixo e verificou cancelamento, rejeição de origem substituída e confirmação explícita.
+- Próximo incremento proposto. Iniciar a interpretação estruturada na v0.5, mantendo a resolução, a prévia e a confirmação no mesmo fluxo.
 
 O [plano anterior](tasks/plan.md) e seu [checklist](tasks/todo.md) registram o protótipo macOS preservado no repositório.

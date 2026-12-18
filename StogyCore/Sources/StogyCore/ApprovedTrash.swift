@@ -1,18 +1,18 @@
 import Darwin
 import Foundation
 
-struct TrashPlan {
-    let source: URL
+public struct TrashPlan: Sendable {
+    public let source: URL
 
     fileprivate let paths: TransferPaths
     fileprivate let snapshot: TransferSnapshot
 }
 
-enum TrashError: LocalizedError, Equatable {
+public enum TrashError: LocalizedError, Equatable {
     case recoveryRequired(URL)
     case locationUnverified(URL)
 
-    var errorDescription: String? {
+    public var errorDescription: String? {
         switch self {
         case .recoveryRequired(let url):
             "O arquivo foi preservado em \(url.path). O nome original não pôde ser restaurado."
@@ -23,18 +23,23 @@ enum TrashError: LocalizedError, Equatable {
 }
 
 /// Prepares the exact regular file that will be shown for confirmation.
-func prepareTrash(from source: URL, within authorizedDirectory: URL) throws -> TrashPlan {
+public func prepareTrash(from source: URL, within authorizedDirectory: URL) throws -> TrashPlan {
     let paths = try TransferPaths(source: source, destinationDirectory: source.deletingLastPathComponent(),
                                   root: authorizedDirectory)
     let snapshot = try paths.withDirectories { try $0.snapshot(of: paths.filename) }
     return TrashPlan(source: source, paths: paths, snapshot: snapshot)
 }
 
+/// Sends the reviewed file to the macOS Trash after explicit approval.
+public func trashFile(_ plan: TrashPlan, approved: Bool) throws -> URL? {
+    try trashFile(plan, approved: approved, using: sendToSystemTrash)
+}
+
 /// Sends a single approved file to the system Trash, preserving the staged file on a failed rollback.
 func trashFile(
     _ plan: TrashPlan,
     approved: Bool,
-    using sendToTrash: (URL) throws -> URL? = sendToSystemTrash
+    using sendToTrash: (URL) throws -> URL?
 ) throws -> URL? {
     guard approved else { throw MoveError.approvalRequired }
 

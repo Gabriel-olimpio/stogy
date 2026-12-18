@@ -31,7 +31,7 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
         self.downloadsDirectory = downloadsDirectory
         self.folderPicker = folderPicker
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 640, height: 360),
+            contentRect: NSRect(x: 0, y: 0, width: 640, height: 416),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -48,14 +48,19 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
         searchField.drawsBackground = false
         searchField.focusRingType = .none
         searchField.delegate = self
-        contentView = NSHostingView(rootView: SearchContent(
+        let hostingView = NSHostingView(rootView: SearchContent(
             field: searchField, picker: picker, folderPicker: folderPicker,
             configure: { [weak self] in self?.showFolderSettings() },
             selectFolder: { [weak self] in self?.chooseFolder(replacing: $0) },
             goBack: { [weak self] in self?.goBack() },
             advance: { [weak self] in self?.advanceSelection() },
-            confirmTransfer: { [weak self] in self?.folderPicker.confirmReview() }
+            confirmTransfer: { [weak self] in self?.folderPicker.confirmReview() },
+            confirmTrash: { [weak self] in self?.folderPicker.confirmReview(destructive: true) },
+            useExample: { [weak self] in self?.useExample($0) }
         ))
+        // The panel sets the viewport. Lists and previews scroll within it.
+        hostingView.sizingOptions = []
+        contentView = hostingView
         initialFirstResponder = searchField
     }
 
@@ -156,6 +161,22 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
             return false
         }
         return true
+    }
+
+    private func useExample(_ action: FileCommand.Action) {
+        guard folderPicker.screen == .downloads, folderPicker.transferReview == nil else { return }
+        let example = action.example
+        searchField.stringValue = example
+        picker.search(for: example)
+        makeFirstResponder(searchField)
+
+        guard let editor = searchField.currentEditor() as? NSTextView else { return }
+        editor.string = example
+        guard let openingQuote = example.firstIndex(of: "\"") else { return }
+        let start = example.index(after: openingQuote)
+        if let closingQuote = example[start...].firstIndex(of: "\"") {
+            editor.setSelectedRange(NSRange(start..<closingQuote, in: example))
+        }
     }
 
     private func advanceSelection() {
@@ -456,7 +477,6 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
 }
 
 private struct SearchContent: View {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let field: NSTextField
     @ObservedObject var picker: DownloadPicker
     @ObservedObject var folderPicker: FolderPicker
@@ -465,125 +485,101 @@ private struct SearchContent: View {
     let goBack: () -> Void
     let advance: () -> Void
     let confirmTransfer: () -> Void
+    let confirmTrash: () -> Void
+    let useExample: (FileCommand.Action) -> Void
+
+    private var settingsOpen: Bool { folderPicker.screen == .settings }
+    private var reviewing: Bool { folderPicker.transferReview != nil }
 
     var body: some View {
-        let settingsOpen = folderPicker.screen == .settings
-        let reviewing = folderPicker.transferReview != nil
-        let fieldHidden = settingsOpen || reviewing
-
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                SearchTextField(field: field).frame(height: 26)
-            }
-            .padding(.horizontal, 16)
-            .frame(height: settingsOpen ? 0 : 56)
-            .clipped()
-            .opacity(fieldHidden ? 0 : 1)
-            .accessibilityHidden(fieldHidden)
-            .allowsHitTesting(!fieldHidden && !folderPicker.moving)
-            .overlay(alignment: .leading) {
-                if reviewing {
-                    Label(folderPicker.commandText ?? "Movimentação de arquivo", systemImage: "folder")
-                        .font(.system(size: 16, weight: .semibold))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .accessibilityAddTraits(.isHeader)
-                        .help(folderPicker.commandText ?? "Movimentação de arquivo")
-                        .padding(.horizontal, 16)
-                }
-            }
+            header
+                .padding(.horizontal, 18)
+                .padding(.vertical, settingsOpen ? 0 : 12)
+                .frame(height: settingsOpen ? 0 : nil)
+                .clipped()
+                .opacity(settingsOpen ? 0 : 1)
+                .accessibilityHidden(settingsOpen)
 
             if settingsOpen {
                 FolderSettings(picker: folderPicker, selectFolder: selectFolder, done: goBack)
             } else {
-                Divider()
-                content
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                Divider()
+                Divider().opacity(0.6)
+                content.frame(maxWidth: .infinity, maxHeight: .infinity)
+                Divider().opacity(0.6)
                 footer
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background {
-            if reduceTransparency {
-                RoundedRectangle(cornerRadius: 16).fill(Color(nsColor: .windowBackgroundColor))
-            } else {
-                RoundedRectangle(cornerRadius: 16).fill(.regularMaterial)
+        .modifier(LauncherChrome())
+    }
+
+    private var header: some View {
+        let title = folderPicker.commandText ?? "Movimentação de arquivo"
+        return HStack(spacing: 11) {
+            LauncherGlyph(symbol: "folder", tone: .brand, size: 36)
+            Divider().frame(height: 22).opacity(0.6)
+            ZStack(alignment: .leading) {
+                SearchTextField(field: field)
+                    .frame(height: 26)
+                    .opacity(reviewing ? 0 : 1)
+                    .accessibilityHidden(reviewing)
+                    .allowsHitTesting(!settingsOpen && !reviewing && !folderPicker.moving)
+                if reviewing {
+                    Text(title)
+                        .font(.system(size: 15, weight: .medium))
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                        .accessibilityAddTraits(.isHeader)
+                        .help(title)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .padding(.horizontal, 10)
+        .frame(height: 56)
+        .modifier(LauncherSurface())
     }
 
     @ViewBuilder private var content: some View {
         switch folderPicker.transferReview {
         case .resolvingCommand(let action):
-            ProgressView(action == .rename ? "Localizando arquivo…" : "Localizando arquivo e pasta…")
-                .controlSize(.small)
+            let title = action == .rename || action == .trash ? "Localizando arquivo…" : "Localizando arquivo e pasta…"
+            LauncherStatus(title: title, symbol: "magnifyingglass", busy: true)
         case .choosingDestination(let name, _, _):
             VStack(alignment: .leading, spacing: 0) {
-                Text("Qual pasta “\(name)” você quer usar?")
-                    .font(.system(size: 16, weight: .semibold))
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(16)
+                HStack(spacing: 10) {
+                    LauncherGlyph(symbol: "questionmark", tone: .accent, size: 38)
+                    Text("Qual pasta “\(name)” você quer usar?")
+                        .font(.system(size: 18, weight: .semibold))
+                        .accessibilityAddTraits(.isHeader)
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 14)
                 DestinationResults(picker: folderPicker, configure: configure)
             }
         case .preparing:
-            ProgressView("Preparando a prévia…").controlSize(.small)
+            LauncherStatus(title: "Preparando a prévia…", symbol: "doc.text.magnifyingglass", busy: true)
         case .ready(let plan):
             TransferPreviewView(action: plan.action, source: plan.paths.source, destination: plan.paths.destination)
         case .executing(let action):
-            ProgressView(action.progressTitle).controlSize(.small)
+            LauncherStatus(title: action.progressTitle, symbol: action.launcherSymbol, busy: true)
         case .completed(let destination, let action):
-            VStack(alignment: .leading, spacing: 8) {
-                Label(action.resultTitle, systemImage: "checkmark.circle")
-                    .font(.system(size: 16, weight: .semibold))
-                    .accessibilityAddTraits(.isHeader)
-                Text(destination.path)
-                    .textSelection(.enabled)
-                    .help(destination.path)
-            }
-            .padding(16)
+            LauncherStatus(title: action.resultTitle, detail: destination?.path, symbol: "checkmark", tone: .success)
         case .failed(let message):
-            Label(message, systemImage: "exclamationmark.triangle")
-                .foregroundStyle(.red)
-                .padding(16)
+            LauncherStatus(title: "Operação interrompida", detail: message,
+                           symbol: "exclamationmark.triangle", tone: .destructive)
         case nil:
-            if folderPicker.screen == .downloads {
-                if let action = FileCommand.action(in: picker.query) {
-                    Text(action.example)
-                        .font(.system(size: 14))
-                        .foregroundStyle(.secondary)
-                        .padding(16)
-                } else {
-                    VStack(spacing: 0) {
-                        if picker.query.isEmpty {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(FileCommand.Action.move.example)
-                                Text(FileCommand.Action.copy.example)
-                                Text(FileCommand.Action.rename.example)
-                            }
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 16)
-                            .padding(.top, 12)
-                        }
-                        DownloadResults(picker: picker)
-                    }
-                }
+            if folderPicker.screen == .downloads, let action = FileCommand.action(in: picker.query) {
+                LauncherStatus(title: "Formato do comando", detail: action.example, symbol: action.launcherSymbol)
+            } else if folderPicker.screen == .downloads {
+                DownloadResults(picker: picker, useExample: useExample)
             } else {
                 VStack(spacing: 0) {
                     if let file = picker.chosen {
-                        Label(file.name, systemImage: "doc")
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 8)
+                        LauncherRow(icon: "doc", title: file.name, detail: file.url.path)
+                            .padding(.horizontal, 18)
+                            .padding(.top, 12)
                     }
                     DestinationResults(picker: folderPicker, configure: configure).disabled(folderPicker.moving)
                 }
@@ -592,48 +588,61 @@ private struct SearchContent: View {
     }
 
     private var footer: some View {
-        HStack {
+        HStack(spacing: 8) {
             if folderPicker.screen == .downloads {
-                Button("Configurar pastas…", action: configure)
-                    .keyboardShortcut(",", modifiers: .command)
+                Button(action: configure) {
+                    Label("Configurar pastas", systemImage: "gearshape")
+                }
+                .keyboardShortcut(",", modifiers: .command)
+                .buttonStyle(LauncherButtonStyle())
                 Spacer()
                 let isCommand = FileCommand.action(in: picker.query) != nil
                 Button(isCommand ? "Revisar comando" : "Selecionar arquivo", action: advance)
+                    .buttonStyle(LauncherButtonStyle(kind: .primary))
                     .disabled(!isCommand && picker.highlighted == nil)
             } else if case .completed = folderPicker.transferReview {
                 Spacer()
                 Button("Concluir", action: goBack)
+                    .buttonStyle(LauncherButtonStyle(kind: .primary))
             } else {
+                let backTitle = folderPicker.commandText == nil ? "Voltar" : "Editar comando"
                 Button(action: goBack) {
                     HStack(spacing: 8) {
-                        Text(folderPicker.commandText == nil ? "Voltar" : "Editar comando")
-                        Text("Esc").font(.system(size: 12)).foregroundStyle(.secondary)
+                        Text(backTitle)
+                        Text("Esc").font(.system(size: 11).monospaced()).foregroundStyle(.secondary)
                     }
                 }
-                .accessibilityLabel(folderPicker.commandText == nil ? "Voltar" : "Editar comando")
+                .buttonStyle(LauncherButtonStyle())
+                .accessibilityLabel(backTitle)
                 .accessibilityHint("Pressione Escape")
                 .disabled(folderPicker.moving)
                 Spacer()
-                if case .ready(let plan) = folderPicker.transferReview {
+                if case .ready(let plan) = folderPicker.transferReview, plan.action == .trash {
+                    Button(plan.action.confirmationTitle, role: .destructive, action: confirmTrash)
+                        .buttonStyle(LauncherButtonStyle(kind: .destructive))
+                } else if case .ready(let plan) = folderPicker.transferReview {
                     Button(action: confirmTransfer) {
                         HStack(spacing: 8) {
                             Text(plan.action.confirmationTitle)
                             Text("⌘↵").font(.system(size: 12))
                         }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(LauncherButtonStyle(kind: .primary))
                     .accessibilityLabel(plan.action.confirmationTitle)
                     .accessibilityHint("Pressione Comando e Enter para confirmar")
                 } else if case .choosingDestination = folderPicker.transferReview {
-                    Button("Revisar pasta", action: advance).disabled(folderPicker.highlighted == nil)
+                    Button("Revisar pasta", action: advance)
+                        .buttonStyle(LauncherButtonStyle(kind: .primary))
+                        .disabled(folderPicker.highlighted == nil)
                 } else if folderPicker.transferReview == nil {
                     Button("Revisar movimentação", action: advance)
+                        .buttonStyle(LauncherButtonStyle(kind: .primary))
                         .disabled(folderPicker.loading || folderPicker.highlighted == nil || folderPicker.moving)
                 }
             }
         }
-        .padding(.horizontal, 16)
-        .frame(minHeight: 44)
+        .padding(.horizontal, 18)
+        .frame(minHeight: 56)
     }
 }
 

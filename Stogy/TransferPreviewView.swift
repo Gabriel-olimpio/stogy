@@ -4,42 +4,61 @@ import SwiftUI
 struct TransferPreviewView: View {
     let action: FileCommand.Action
     let source: URL
-    let destination: URL
+    let destination: URL?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text(action.confirmationTitle)
-                    .font(.system(size: 16, weight: .semibold))
-                    .accessibilityAddTraits(.isHeader)
-                if action == .rename {
-                    VStack(alignment: .leading, spacing: 8) {
-                        location("Nome atual", url: source, nameOnly: true)
-                        Image(systemName: "arrow.down").accessibilityHidden(true)
-                        location("Novo nome", url: destination, nameOnly: true)
+                HStack(spacing: 10) {
+                    LauncherGlyph(symbol: action.launcherSymbol, tone: action == .trash ? .destructive : .accent,
+                                  size: 38)
+                    Text(action == .trash ? "Enviar 1 arquivo ao Lixo?" : action.confirmationTitle)
+                        .font(.system(size: 18, weight: .semibold))
+                        .accessibilityAddTraits(.isHeader)
+                }
+                if action == .rename, let destination {
+                    HStack(alignment: .top, spacing: 10) {
+                        location("Nome atual", title: source.lastPathComponent, icon: "doc")
+                        Image(systemName: "arrow.right")
+                            .foregroundStyle(.secondary)
+                            .padding(.top, 34)
+                            .accessibilityHidden(true)
+                        location("Novo nome", title: destination.lastPathComponent, icon: "pencil")
                     }
-                    location("Pasta", url: source.deletingLastPathComponent())
+                    let folder = source.deletingLastPathComponent()
+                    location("Pasta", title: folder.lastPathComponent, icon: "folder.fill", detail: folder.path)
                 } else {
-                    Label(source.lastPathComponent, systemImage: "doc")
-                        .font(.system(size: 14, weight: .medium))
-                    location("Origem", url: source)
-                    location("Destino", url: destination)
+                    location("Origem", title: source.lastPathComponent, icon: "doc", detail: source.path)
+                    if let destination {
+                        location("Destino", title: destination.deletingLastPathComponent().lastPathComponent,
+                                 icon: "folder.fill", detail: destination.path)
+                    } else if action == .trash {
+                        HStack(spacing: 10) {
+                            LauncherGlyph(symbol: "exclamationmark.circle", tone: .warning)
+                            Text("Somente este arquivo irá ao Lixo do macOS, sem exclusão permanente.")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(8)
+                        .modifier(LauncherSurface())
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
         }
     }
 
-    private func location(_ title: String, url: URL, nameOnly: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.system(size: 12, weight: .semibold))
-            Text(nameOnly ? url.lastPathComponent : url.path)
-                .font(.system(size: 14))
+    private func location(_ label: String, title: String, icon: String, detail: String? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            LauncherLabel(text: label)
+            LauncherRow(icon: icon, title: title, detail: detail, wrapsText: true)
                 .textSelection(.enabled)
-                .help(url.path)
+                .help(detail ?? title)
         }
-        .accessibilityElement(children: .combine)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -61,12 +80,22 @@ struct TransferPreviewView: View {
     .frame(width: 640, height: 260)
 }
 
+#Preview("Prévia de envio ao Lixo") {
+    TransferPreviewView(
+        action: .trash,
+        source: URL(fileURLWithPath: "/Downloads/Receita.pdf"),
+        destination: nil
+    )
+    .frame(width: 640, height: 260)
+}
+
 extension FileCommand.Action {
     var confirmationTitle: String {
         switch self {
         case .move: "Mover 1 arquivo"
         case .copy: "Copiar 1 arquivo"
         case .rename: "Renomear 1 arquivo"
+        case .trash: "Enviar 1 arquivo ao Lixo"
         }
     }
 
@@ -75,6 +104,7 @@ extension FileCommand.Action {
         case .move: "Movendo arquivo…"
         case .copy: "Copiando arquivo…"
         case .rename: "Renomeando arquivo…"
+        case .trash: "Enviando arquivo ao Lixo…"
         }
     }
 
@@ -83,6 +113,7 @@ extension FileCommand.Action {
         case .move: "1 arquivo movido"
         case .copy: "1 arquivo copiado"
         case .rename: "1 arquivo renomeado"
+        case .trash: "1 arquivo enviado ao Lixo"
         }
     }
 }
