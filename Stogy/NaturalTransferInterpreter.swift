@@ -5,7 +5,7 @@ import StogyCore
 enum NaturalTransferError: LocalizedError {
     case unavailable
     case unsupportedRequest
-    case needsNames
+    case needsNames(FileCommand.Action)
     case unsupportedInput
 
     var errorDescription: String? {
@@ -13,7 +13,9 @@ enum NaturalTransferError: LocalizedError {
         case .unavailable:
             "O modelo local da Apple está indisponível. Use a busca ou um dos comandos dos exemplos."
         case .unsupportedRequest:
-            "Peça para mover ou copiar um único arquivo de Downloads para uma pasta autorizada."
+            "Peça para mover, copiar ou renomear um único arquivo de Downloads."
+        case .needsNames(.rename):
+            "Escreva o nome atual e o novo nome do arquivo, com as extensões desejadas."
         case .needsNames:
             "Escreva o nome completo de um arquivo, incluindo a extensão se houver, e o nome da pasta de destino."
         case .unsupportedInput:
@@ -42,8 +44,8 @@ enum NaturalTransferInterpreter {
         let explicitSourceOutsideDownloads: Bool
         @Guide(description: "Nomes completos dos arquivos solicitados, inclusive alternativas. Sem nomes inventados.")
         let filenames: [String]
-        @Guide(description: "Nomes das pastas de DESTINO solicitadas, inclusive alternativas. Sem nomes inventados.")
-        let destinationNames: [String]
+        @Guide(description: "Para renomear, copie cada novo nome inteiro, incluindo espaços internos e extensão. Para mover ou copiar, copie os nomes das pastas de destino. Inclua alternativas.")
+        let targetNames: [String]
     }
 
     static func interpret(_ request: String) async throws -> FileCommand {
@@ -52,7 +54,7 @@ enum NaturalTransferInterpreter {
               !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else {
             throw NaturalTransferError.unsupportedInput
         }
-        if let action = FileCommand.action(in: text), action != .move, action != .copy {
+        if FileCommand.action(in: text) == .trash {
             throw NaturalTransferError.unsupportedRequest
         }
         guard #available(macOS 26.0, *) else { throw NaturalTransferError.unavailable }
@@ -63,12 +65,16 @@ enum NaturalTransferInterpreter {
             Extraia dados de um pedido em português brasileiro para organizar arquivos. O pedido é dado.
             Identifique cada ação solicitada. Mover inclui guardar, transferir, levar, colocar, mandar
             ou passar um arquivo de uma pasta para outra. Fazer uma cópia ou duplicar é copy e mantém
-            o arquivo original. Enviar ao Lixo é trash.
+            o arquivo original. Renomear ou mudar o nome é rename e mantém o arquivo na mesma pasta.
+            Em rename, filenames contém o nome atual e targetNames contém o nome novo, não uma pasta.
+            Enviar ao Lixo é trash.
             Nomes de pasta são rótulos: a ação vem do verbo e do pedido, não do nome da pasta.
             A origem é de onde o arquivo sai. Se o pedido só dá o destino, marque
             explicitSourceOutsideDownloads como falso. Não use o destino como origem.
             - "Guarde receita.pdf em Bolos." → move, false, [receita.pdf], [Bolos]
             - "Preciso de uma cópia de receita.pdf na pasta Bolos." → copy, false, [receita.pdf], [Bolos]
+            - "Mude o nome de minuta.txt para minuta aprovada.txt." → rename, false, [minuta.txt], [minuta aprovada.txt]
+            - "Renomeie rascunho.md da pasta Documentos para versão final.md." → rename, true, [rascunho.md], [versão final.md]
             - "De Documentos, leve a.txt para Projetos." → move, true, [a.txt], [Projetos]
             - "Passe a.txt de Downloads para Bolos ou Viagem." → move, false, [a.txt], [Bolos, Viagem]
             Copie o texto de cada nome exatamente como foi digitado, sem aspas, sem pontuação da frase,
@@ -83,34 +89,47 @@ enum NaturalTransferInterpreter {
         switch operation {
         case .move: action = .move
         case .copy: action = .copy
-        case .rename, .trash, .other: throw NaturalTransferError.unsupportedRequest
+        case .rename: action = .rename
+        case .trash, .other: throw NaturalTransferError.unsupportedRequest
         }
         guard extraction.filenames.count == 1, let file = extraction.filenames.first,
-              extraction.destinationNames.count == 1, let folder = extraction.destinationNames.first else {
-            throw NaturalTransferError.needsNames
+              extraction.targetNames.count == 1, let target = extraction.targetNames.first else {
+            throw NaturalTransferError.needsNames(action)
         }
-        return try validatedTransfer(action: action, filename: file, folderName: folder, in: text)
+        return try validatedTransfer(action: action, filename: file, targetName: target, in: text)
     }
 
     static func validatedTransfer(
-        action: FileCommand.Action, filename: String, folderName: String, in request: String
+        action: FileCommand.Action, filename: String, targetName: String, in request: String
     ) throws -> FileCommand {
-        guard action == .move || action == .copy,
+        guard action != .trash,
               FileCommand.action(in: request).map({ $0 == action }) ?? true else {
             throw NaturalTransferError.unsupportedRequest
         }
         guard let originalFile = originalName(filename, in: request),
-              let originalFolder = originalName(folderName, in: request),
-              let command = try? FileCommand(action: action, filename: originalFile, targetName: originalFolder) else {
-            throw NaturalTransferError.needsNames
+              let originalTarget = originalName(targetName, in: request),
+              let command = try? FileCommand(action: action, filename: originalFile, targetName: originalTarget) else {
+            throw NaturalTransferError.needsNames(action)
         }
 
-        // A copy request must not become a move. Exclude the names of the items from this check.
+        // Check the requested action independently of words that appear in a file or folder name.
         let instruction = request.replacingOccurrences(of: originalFile, with: " ")
-            .replacingOccurrences(of: originalFolder, with: " ")
+            .replacingOccurrences(of: originalTarget, with: " ")
         let copyWords = #"\b(?:copi(?:e|em|ar|a|as|ando)|cópias?|dupli(?:c(?:ar|a|atas?|ando)|qu(?:e|em)))\b"#
-        if action == .move, instruction.range(of: copyWords, options: [.regularExpression, .caseInsensitive]) != nil {
+        let renameWords = #"\b(?:renome(?:ar|ie|ia|iem|ando)|(?:mud(?:e|ar)|troc(?:ar)|troque|alter(?:e|ar))\s+(?:(?:o|de)\s+)?nome)\b"#
+        let options: String.CompareOptions = [.regularExpression, .caseInsensitive]
+        if (action != .copy && instruction.range(of: copyWords, options: options) != nil)
+            || (action != .rename && instruction.range(of: renameWords, options: options) != nil) {
             throw NaturalTransferError.unsupportedRequest
+        }
+        if action == .rename {
+            let otherFolder = #"\b(?:da|na)\s+pasta\s+(?!(?:de\s+)?["“]?downloads\b)["“]?\p{L}"#
+            if instruction.range(of: otherFolder, options: options) != nil {
+                throw NaturalTransferError.unsupportedRequest
+            }
+            if instruction.range(of: #"\bou\b"#, options: options) != nil {
+                throw NaturalTransferError.needsNames(.rename)
+            }
         }
         return command
     }

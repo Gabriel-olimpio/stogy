@@ -39,7 +39,7 @@ struct PanelSmoke {
             if text == "Modelo indisponível" { throw NaturalTransferError.unavailable }
             // Simulate an interpreter that returns a result even after being canceled.
             try? await Task.sleep(for: .milliseconds(100))
-            return try FileCommand(action: .copy, filename: "Relatório.pdf", targetName: "Receitas")
+            return try FileCommand(action: .rename, filename: "Relatório.pdf", targetName: "Relatório final.pdf")
         })
         guard let canonicalPath = realpath(folder.path, nil) else { throw POSIXError(.ENOENT) }
         defer { free(canonicalPath) }
@@ -123,7 +123,7 @@ struct PanelSmoke {
         guard let requestEditor = panel.firstResponder as? NSTextView else {
             fatalError("Campo sem foco antes da interpretação")
         }
-        let request = "Preciso de uma cópia de Relatório.pdf na pasta Receitas."
+        let request = "Quero mudar o nome de Relatório.pdf para Relatório final.pdf."
         requestEditor.insertText(request, replacementRange: NSRange(location: 0, length: 0))
         press("\r", keyCode: 36, in: panel, modifiers: .option)
         guard case .interpreting = folderPicker.transferReview else { fatalError("Interpretação não iniciada") }
@@ -135,7 +135,25 @@ struct PanelSmoke {
             fatalError("Campo sem foco ao cancelar a interpretação")
         }
         precondition(editedRequest.string == request)
-        editedRequest.insertText("Modelo indisponível", replacementRange: NSRange(location: 0, length: request.utf16.count))
+        press("\r", keyCode: 36, in: panel, modifiers: .option)
+        let renameDeadline = Date().addingTimeInterval(2)
+        while Date() < renameDeadline {
+            if case .ready = folderPicker.transferReview { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard case .ready(let rename) = folderPicker.transferReview else {
+            fatalError("Prévia da renomeação em linguagem natural indisponível")
+        }
+        precondition(rename.action == .rename && rename.paths.source.lastPathComponent == "Relatório.pdf")
+        let finalName = source.appendingPathComponent("Relatório final.pdf")
+        precondition(rename.paths.destination?.path == finalName.path)
+        press("\r", keyCode: 36, in: panel)
+        precondition(!files.fileExists(atPath: finalName.path))
+        press("\u{1b}", keyCode: 53, in: panel)
+        guard let fallbackEditor = panel.firstResponder as? NSTextView else {
+            fatalError("Campo sem foco ao sair da prévia")
+        }
+        fallbackEditor.insertText("Modelo indisponível", replacementRange: NSRange(location: 0, length: request.utf16.count))
         press("\r", keyCode: 36, in: panel, modifiers: .option)
         let fallbackDeadline = Date().addingTimeInterval(2)
         while Date() < fallbackDeadline {
@@ -149,7 +167,7 @@ struct PanelSmoke {
         press("\u{1b}", keyCode: 53, in: panel)
         press("\u{1b}", keyCode: 53, in: panel)
         precondition(files.fileExists(atPath: source.appendingPathComponent("Relatório.pdf").path))
-        print("Interpretação cancelada, retorno tardio descartado e fallback exibido")
+        print("Prévia de renomeação em linguagem natural, cancelamento e fallback OK")
     }
 
     @MainActor
@@ -308,6 +326,6 @@ struct PanelSmoke {
             characters: characters, charactersIgnoringModifiers: characters,
             isARepeat: false, keyCode: keyCode
         )!
-        NSApp.sendEvent(event)
+        panel.sendEvent(event)
     }
 }

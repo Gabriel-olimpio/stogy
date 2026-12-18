@@ -66,9 +66,15 @@ Se o Xcode exibir **Missing package product 'StogyCore'**, feche as janelas em q
 
 ## Pedidos em linguagem natural na v0.5
 
-Digite, por exemplo, `Quero guardar Receita.pdf na pasta Bolos.` ou `Preciso de uma cópia de Receita.pdf na pasta Bolos.` e escolha **Interpretar pedido** ou pressione **⌥Enter**. Informe o nome completo de um arquivo de Downloads e o nome de uma pasta autorizada. O Stogy pede a pasta correta se houver duas com o mesmo nome. Revise os caminhos antes de confirmar com o botão **Mover 1 arquivo**, **Copiar 1 arquivo** ou **⌘Enter**. **Esc** cancela a interpretação ou volta à edição da prévia.
+Digite um pedido e escolha **Interpretar pedido** ou pressione **⌥Enter**.
 
-O modelo local da Apple interpreta movimentações e cópias de um arquivo por pedido. A cópia preserva o original e recusa um destino que já tenha um arquivo com o mesmo nome. Com Apple Intelligence indisponível, a busca manual e os comandos escritos abaixo continuam disponíveis.
+- `Quero guardar Receita.pdf na pasta Bolos.`
+- `Preciso de uma cópia de Receita.pdf na pasta Bolos.`
+- `Quero mudar o nome de Receita.pdf para Bolo final.pdf.`
+
+Use o nome completo de um arquivo de Downloads. Para mover ou copiar, informe a pasta autorizada. Se houver pastas com o mesmo nome, o Stogy pede que você escolha o caminho correto. Para renomear, informe o novo nome completo, com a extensão desejada. A prévia de renomeação mostra o nome atual, o novo nome e a pasta.
+
+Confirme pelo botão da ação ou com **⌘Enter**. **Esc** cancela a interpretação ou volta à edição da prévia. A cópia preserva o original. Se o nome de destino estiver ocupado, a cópia ou a renomeação é recusada. Com Apple Intelligence indisponível, a busca manual e os comandos escritos abaixo continuam disponíveis.
 
 ## Comandos escritos da v0.4
 

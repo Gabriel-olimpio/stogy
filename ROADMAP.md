@@ -44,5 +44,7 @@ O Stogy é um organizador de arquivos local-first para macOS. Cada versão abaix
 
 - A interpretação também aceita pedidos de cópia de um arquivo. A prova com App Sandbox verificou cancelamento, escolha entre pastas homônimas e cópia aprovada com preservação da origem. Um destino ocupado depois da prévia manteve seu conteúdo.
 - A avaliação deste incremento acertou 28 de 32 pedidos fictícios, com mediana de 1,88 s. Interpretou 7 de 8 pedidos de cópia e recusou todos os 14 pedidos inválidos ou ambíguos.
+- A interpretação também aceita renomear um arquivo de Downloads com o novo nome explícito. A prova com App Sandbox verificou a prévia com os dois nomes, cancelamento, colisões antes e depois da prévia e renomeação após confirmação.
+- A avaliação deste incremento acertou 41 de 44 pedidos fictícios, com mediana de 2,15 s. Interpretou as 8 renomeações do conjunto e recusou os 18 pedidos inválidos ou ambíguos.
 
 O [plano anterior](tasks/plan.md) e seu [checklist](tasks/todo.md) registram o protótipo macOS preservado no repositório.

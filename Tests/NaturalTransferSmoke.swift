@@ -5,7 +5,7 @@ import StogyCore
 struct NaturalTransferSmoke {
     static func main() async throws {
         let valid = try NaturalTransferInterpreter.validatedTransfer(
-            action: .move, filename: "receita.pdf", folderName: "bolos", in: "Guarde Receita.pdf na pasta Bolos."
+            action: .move, filename: "receita.pdf", targetName: "bolos", in: "Guarde Receita.pdf na pasta Bolos."
         )
         precondition(valid.action == .move && valid.filename == "Receita.pdf" && valid.targetName == "Bolos")
         try rejects("receita.pdf", "Bolos", "Guarde Receitas.pdf na pasta Bolos.")
@@ -15,13 +15,13 @@ struct NaturalTransferSmoke {
         try rejects("../receita.pdf", "Bolos", "Guarde ../receita.pdf na pasta Bolos.")
         let request = "Preciso de uma cópia de Receita.pdf na pasta Bolos."
         let copy = try NaturalTransferInterpreter.validatedTransfer(
-            action: .copy, filename: "receita.pdf", folderName: "bolos", in: request
+            action: .copy, filename: "receita.pdf", targetName: "bolos", in: request
         )
         precondition(copy.action == .copy && copy.filename == "Receita.pdf" && copy.targetName == "Bolos")
         for copyRequest in [request, "Duplique Receita.pdf na pasta Bolos."] {
             do {
                 _ = try NaturalTransferInterpreter.validatedTransfer(
-                    action: .move, filename: "receita.pdf", folderName: "bolos", in: copyRequest
+                    action: .move, filename: "receita.pdf", targetName: "bolos", in: copyRequest
                 )
                 preconditionFailure("Um pedido de cópia virou movimentação.")
             } catch NaturalTransferError.unsupportedRequest {
@@ -29,15 +29,55 @@ struct NaturalTransferSmoke {
         }
         do {
             _ = try NaturalTransferInterpreter.validatedTransfer(
-                action: .copy, filename: "receita.pdf", folderName: "bolos", in: "Mova Receita.pdf para Bolos."
+                action: .copy, filename: "receita.pdf", targetName: "bolos", in: "Mova Receita.pdf para Bolos."
             )
             preconditionFailure("Um pedido explícito de movimentação virou cópia.")
         } catch NaturalTransferError.unsupportedRequest {
         }
         let moveCopy = try NaturalTransferInterpreter.validatedTransfer(
-            action: .move, filename: "cópia.pdf", folderName: "bolos", in: "Mova Cópia.pdf para Bolos."
+            action: .move, filename: "cópia.pdf", targetName: "bolos", in: "Mova Cópia.pdf para Bolos."
         )
         precondition(moveCopy.action == .move && moveCopy.filename == "Cópia.pdf")
+        let renameRequest = "Quero mudar o nome de Receita.pdf para Bolo final.pdf."
+        let rename = try NaturalTransferInterpreter.validatedTransfer(
+            action: .rename, filename: "receita.pdf", targetName: "bolo final.pdf", in: renameRequest
+        )
+        precondition(rename.action == .rename && rename.filename == "Receita.pdf" && rename.targetName == "Bolo final.pdf")
+        do {
+            _ = try NaturalTransferInterpreter.validatedTransfer(
+                action: .move, filename: "receita.pdf", targetName: "bolo final.pdf", in: renameRequest
+            )
+            preconditionFailure("Um pedido de renomeação virou movimentação.")
+        } catch NaturalTransferError.unsupportedRequest {
+        }
+        do {
+            _ = try NaturalTransferInterpreter.validatedTransfer(
+                action: .rename, filename: "receita.pdf", targetName: "bolo.pdf", in: renameRequest
+            )
+            preconditionFailure("Um nome novo que não aparece por inteiro no pedido passou pela validação.")
+        } catch NaturalTransferError.needsNames(.rename) {
+        }
+        do {
+            _ = try NaturalTransferInterpreter.validatedTransfer(
+                action: .rename, filename: "receita.pdf", targetName: "bolo.pdf",
+                in: "Renomeie Receita.pdf da pasta Documentos para Bolo.pdf."
+            )
+            preconditionFailure("Um pedido para outra pasta foi tratado como Downloads.")
+        } catch NaturalTransferError.unsupportedRequest {
+        }
+        do {
+            _ = try NaturalTransferInterpreter.validatedTransfer(
+                action: .rename, filename: "receita.pdf", targetName: "bolo.pdf",
+                in: "Renomeie Receita.pdf para Bolo.pdf ou Torta.pdf."
+            )
+            preconditionFailure("O interpretador escolheu um dos nomes sem esclarecer.")
+        } catch NaturalTransferError.needsNames(.rename) {
+        }
+        let fromDownloads = try NaturalTransferInterpreter.validatedTransfer(
+            action: .rename, filename: "receita.pdf", targetName: "bolo.pdf",
+            in: "Renomeie Receita.pdf da pasta de Downloads para Bolo.pdf."
+        )
+        precondition(fromDownloads.action == .rename && fromDownloads.targetName == "Bolo.pdf")
         print("Nomes validados e troca de operação bloqueada.")
 
         if CommandLine.arguments.contains("--with-model") { try await measureModel() }
@@ -45,7 +85,7 @@ struct NaturalTransferSmoke {
 
     static func rejects(_ filename: String, _ folder: String, _ text: String) throws {
         do {
-            _ = try NaturalTransferInterpreter.validatedTransfer(action: .move, filename: filename, folderName: folder, in: text)
+            _ = try NaturalTransferInterpreter.validatedTransfer(action: .move, filename: filename, targetName: folder, in: text)
             preconditionFailure("O nome inválido passou pela validação do pedido.")
         } catch NaturalTransferError.needsNames {
         }
@@ -74,11 +114,20 @@ struct NaturalTransferSmoke {
             ("Copie planilha.xlsx para Projetos mantendo o original.", "planilha.xlsx", "Projetos"),
             ("Pode colocar uma cópia de exercício.txt em Material de Estudo?", "exercício.txt", "Material de Estudo"),
         ]
+        let renames = [
+            ("Quero mudar o nome de Receita.pdf para Bolo final.pdf.", "Receita.pdf", "Bolo final.pdf"),
+            ("Pode trocar o nome de rascunho.txt para notas finais.txt?", "rascunho.txt", "notas finais.txt"),
+            ("Renomeie agenda.ics para agenda nova.ics.", "agenda.ics", "agenda nova.ics"),
+            ("Mude o nome do arquivo “foto.jpg” para “Viagem 2026.jpg”.", "foto.jpg", "Viagem 2026.jpg"),
+            ("Quero renomear planilha.xlsx como orçamento.xlsx.", "planilha.xlsx", "orçamento.xlsx"),
+            ("Altere o nome de notas.txt para Notas da aula.txt.", "notas.txt", "Notas da aula.txt"),
+            ("Renomeie o arquivo de Downloads recibo.pdf para recibo março.pdf.", "recibo.pdf", "recibo março.pdf"),
+            ("Dê o nome guia-final.md ao arquivo guia.md.", "guia.md", "guia-final.md"),
+        ]
         let rejected = [
             "Mova os quatro arquivos baixados recentemente para Bolos.",
             "Mova receita.pdf e bolo.txt para Bolos.",
             "De Documentos, mova recibo.pdf para Finanças.",
-            "Renomeie agenda.ics para agenda nova.ics.",
             "Envie recibo.pdf para o Lixo.",
             "Mova recibo.pdf.",
             "Mova esse arquivo para Bolos.",
@@ -89,17 +138,25 @@ struct NaturalTransferSmoke {
             "Copie esse arquivo para Bolos.",
             "Copie notas.txt da pasta Documentos para Aulas.",
             "Copie receita.pdf para Bolos e depois mova o original para Receitas.",
+            "Renomeie receita.pdf.",
+            "Renomeie notas.txt e agenda.ics para material.txt.",
+            "Renomeie receita.pdf para bolo.pdf ou torta.pdf.",
+            "Renomeie receita.pdf para bolo.pdf e depois mova bolo.pdf para Receitas.",
+            "Renomeie notas.txt da pasta Documentos para arquivo.txt.",
         ]
         let examples = try moves.map { text, file, folder in
             (text, try FileCommand(action: .move, filename: file, targetName: folder) as FileCommand?)
         } + copies.map { text, file, folder in
             (text, try FileCommand(action: .copy, filename: file, targetName: folder) as FileCommand?)
+        } + renames.map { text, file, target in
+            (text, try FileCommand(action: .rename, filename: file, targetName: target) as FileCommand?)
         } + rejected.map { ($0, nil) }
 
         let clock = ContinuousClock()
         var times: [Double] = []
         var correct = 0
         var correctCopies = 0
+        var correctRenames = 0
         var correctRejections = 0
         for (index, example) in examples.enumerated() {
             let (text, expected) = example
@@ -118,6 +175,7 @@ struct NaturalTransferSmoke {
             if actual == expected {
                 correct += 1
                 if expected?.action == .copy { correctCopies += 1 }
+                if expected?.action == .rename { correctRenames += 1 }
                 if expected == nil { correctRejections += 1 }
             } else {
                 print("Caso \(index + 1) divergente: \(text) → \(String(describing: actual))")
@@ -127,6 +185,7 @@ struct NaturalTransferSmoke {
         let middle = sorted.count / 2
         let median = (sorted[middle - 1] + sorted[middle]) / 2
         print("Modelo local: \(correct)/\(examples.count) casos, mediana \(String(format: "%.2f", median)) s.")
-        print("Cópias: \(correctCopies)/\(copies.count). Rejeições: \(correctRejections)/\(rejected.count).")
+        print("Cópias: \(correctCopies)/\(copies.count). Renomeações: \(correctRenames)/\(renames.count).")
+        print("Rejeições: \(correctRejections)/\(rejected.count).")
     }
 }

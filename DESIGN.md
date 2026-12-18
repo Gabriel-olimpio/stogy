@@ -100,7 +100,7 @@ Título: “Mover 128 arquivos para o Lixo?”. Exibir pasta, quantidade, alcanc
 
 ### 3.5 Processing / Execution
 
-O fluxo de linguagem natural para mover ou copiar um arquivo começa em **Interpretar pedido** ou **⌥Enter**. Exibir o pedido original durante a interpretação e mostrar os caminhos resolvidos na prévia. Se o modelo estiver indisponível ou faltar informação no pedido, oferecer a volta para edição. Distinguir interpretação, busca e execução. `ProgressView` indeterminado enquanto não houver progresso mensurável; contador n/m quando houver. Desabilitar envio duplicado. Ações disponíveis dependem do estado. Cancelar interpretação quando suportado; cancelar execução só se o núcleo suportar, explicando que operações concluídas permanecem. Não mostrar porcentagem falsa.
+O fluxo de linguagem natural para mover, copiar ou renomear um arquivo começa em **Interpretar pedido** ou **⌥Enter**. Exibir o pedido original durante a interpretação e mostrar os caminhos resolvidos na prévia. Se o modelo estiver indisponível ou faltar informação no pedido, oferecer a volta para edição. Distinguir interpretação, busca e execução. `ProgressView` indeterminado enquanto não houver progresso mensurável; contador n/m quando houver. Desabilitar envio duplicado. Ações disponíveis dependem do estado. Cancelar interpretação quando suportado; cancelar execução só se o núcleo suportar, explicando que operações concluídas permanecem. Não mostrar porcentagem falsa.
 
 ### 3.6 Result / Error
 

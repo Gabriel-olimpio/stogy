@@ -2,6 +2,8 @@
 
 ## Em desenvolvimento · v0.5
 
+- Adicionados pedidos em linguagem natural para renomear um arquivo de Downloads. A prévia mostra os dois nomes e a pasta, e a confirmação revalida se o novo nome está livre.
+
 - Adicionados pedidos em linguagem natural para copiar um arquivo de Downloads. A cópia exige confirmação da prévia, preserva o original e recusa um destino ocupado.
 
 - Adicionada interpretação de pedidos para mover um arquivo, usando Foundation Models no Mac. A resolução, a prévia e a confirmação continuam no fluxo de movimentação do Stogy.
