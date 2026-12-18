@@ -33,6 +33,7 @@ O Stogy é um organizador de arquivos local-first para macOS. Cada versão abaix
 - O launcher aceita um comando escrito para mover um arquivo de Downloads para uma pasta autorizada. Nomes de pastas repetidos exigem escolha explícita pelo caminho. A prévia e a confirmação usam o fluxo do StogyCore.
 - A prova com App Sandbox usa arquivos fictícios para validar sintaxe inválida, arquivo ausente, pasta fora do escopo, edição, escolha de destino ambíguo e movimentação confirmada.
 - O launcher aceita o comando escrito de cópia com prévia e confirmação explícita. A prova com App Sandbox verificou que a cópia preserva o original e recusa colisões que surgem após a prévia.
-- Próximo incremento proposto. Adicionar o comando escrito para renomear um arquivo com revisão do nome antigo e do novo nome.
+- O launcher aceita o comando escrito de renomeação e mostra o nome atual e o novo na mesma pasta. A prova com App Sandbox verifica origem substituída, nome ocupado antes ou depois da prévia e renomeação confirmada.
+- Próximo incremento proposto. Adicionar o comando escrito para enviar um arquivo ao Lixo com revisão e confirmação destrutiva explícita.
 
 O [plano anterior](tasks/plan.md) e seu [checklist](tasks/todo.md) registram o protótipo macOS preservado no repositório.

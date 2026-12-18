@@ -4,11 +4,13 @@ public struct FileCommand: Equatable, Sendable {
     public enum Action: Equatable, Sendable {
         case move
         case copy
+        case rename
 
         public var example: String {
             switch self {
             case .move: #"mova "Relatório.pdf" para "Receitas""#
             case .copy: #"copie "Relatório.pdf" para "Receitas""#
+            case .rename: #"renomeie "Relatório.pdf" para "Relatório final.pdf""#
             }
         }
     }
@@ -20,7 +22,10 @@ public struct FileCommand: Equatable, Sendable {
 
     public let action: Action
     public let filename: String
-    public let folderName: String
+    public let targetName: String
+
+    @available(*, deprecated, renamed: "targetName")
+    public var folderName: String { targetName }
 
     public static func action(in input: String) -> Action? {
         let command = input.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -28,6 +33,7 @@ public struct FileCommand: Equatable, Sendable {
         switch verb {
         case "mova", "mover": return .move
         case "copie", "copiar": return .copy
+        case "renomeie", "renomear": return .rename
         default: return nil
         }
     }
@@ -48,13 +54,13 @@ public struct FileCommand: Equatable, Sendable {
             let range = Range(match.range(at: straight), in: command) ?? Range(match.range(at: curly), in: command)
             return range.map { command[$0] }
         }
-        guard let file = capturedName(1, 2), let folder = capturedName(3, 4) else {
+        guard let file = capturedName(1, 2), let target = capturedName(3, 4) else {
             throw ParseError.invalidSyntax
         }
-        guard Self.isName(file), Self.isName(folder) else { throw ParseError.invalidName }
+        guard Self.isName(file), Self.isName(target) else { throw ParseError.invalidName }
         self.action = action
         filename = String(file)
-        folderName = String(folder)
+        targetName = String(target)
     }
 
     private static func isName(_ value: Substring) -> Bool {

@@ -71,13 +71,16 @@ Abra o launcher com **⌃⌥Espaço** e digite um comando como este.
 ```text
 mova "Relatório.pdf" para "Receitas"
 copie "Relatório.pdf" para "Receitas"
+renomeie "Relatório.pdf" para "Relatório final.pdf"
 ```
 
-Use `mova` ou `mover` para movimentar e `copie` ou `copiar` para copiar. Coloque entre aspas o nome completo do arquivo, com extensão, e o nome da pasta. O arquivo é buscado em Downloads e a pasta nas bases autorizadas e em suas subpastas. O comando usa os nomes completos como aparecem no Finder, incluindo acentos e maiúsculas. Para selecionar um arquivo pela busca comum, digite parte do nome.
+Use `mova` ou `mover` para movimentar, `copie` ou `copiar` para copiar e `renomeie` ou `renomear` para mudar o nome. Coloque os nomes completos entre aspas. O arquivo é buscado em Downloads. Para mover ou copiar, o segundo nome é uma pasta das bases autorizadas. Para renomear, é o novo nome completo do arquivo, incluindo a extensão desejada. A busca usa os nomes como aparecem no Finder, incluindo acentos e maiúsculas.
 
-Pressione **Enter** para revisar. Se houver pastas com o mesmo nome, selecione o caminho correto com **↑/↓** e pressione **Enter**. A prévia mostra os caminhos completos de origem e destino. Só confirme com **Mover 1 arquivo**, **Copiar 1 arquivo** ou **⌘Enter** depois de conferir o plano. **Esc** volta ao comando para edição.
+Pressione **Enter** para revisar. Se houver pastas com o mesmo nome, selecione o caminho correto com **↑/↓** e pressione **Enter**. A prévia mostra os caminhos de origem e destino ou, na renomeação, o nome atual, o novo e a pasta. Confira o plano e pressione o botão da ação ou **⌘Enter** para confirmar. **Esc** volta ao comando para edição.
 
 A cópia preserva o original. O Stogy grava a cópia em um arquivo temporário no destino e só publica o resultado completo se o nome estiver livre. Se surgir um arquivo com o mesmo nome depois da prévia, a cópia é recusada e o arquivo existente é preservado.
+
+A renomeação mantém o arquivo na mesma pasta. O StogyCore revalida a origem na confirmação e usa renomeação exclusiva. Se o novo nome estiver ocupado, a operação é recusada e os arquivos são preservados.
 
 ## Selecionar arquivos e pastas manualmente
 

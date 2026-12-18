@@ -518,8 +518,9 @@ private struct SearchContent: View {
 
     @ViewBuilder private var content: some View {
         switch folderPicker.transferReview {
-        case .resolvingCommand:
-            ProgressView("Localizando arquivo e pasta…").controlSize(.small)
+        case .resolvingCommand(let action):
+            ProgressView(action == .rename ? "Localizando arquivo…" : "Localizando arquivo e pasta…")
+                .controlSize(.small)
         case .choosingDestination(let name, _, _):
             VStack(alignment: .leading, spacing: 0) {
                 Text("Qual pasta “\(name)” você quer usar?")
@@ -530,7 +531,7 @@ private struct SearchContent: View {
             }
         case .preparing:
             ProgressView("Preparando a prévia…").controlSize(.small)
-        case .ready(let plan, _):
+        case .ready(let plan):
             TransferPreviewView(action: plan.action, source: plan.paths.source, destination: plan.paths.destination)
         case .executing(let action):
             ProgressView(action.progressTitle).controlSize(.small)
@@ -558,9 +559,10 @@ private struct SearchContent: View {
                 } else {
                     VStack(spacing: 0) {
                         if picker.query.isEmpty {
-                            HStack(spacing: 16) {
+                            VStack(alignment: .leading, spacing: 4) {
                                 Text(FileCommand.Action.move.example)
                                 Text(FileCommand.Action.copy.example)
+                                Text(FileCommand.Action.rename.example)
                             }
                             .font(.system(size: 12))
                             .foregroundStyle(.secondary)
@@ -612,7 +614,7 @@ private struct SearchContent: View {
                 .accessibilityHint("Pressione Escape")
                 .disabled(folderPicker.moving)
                 Spacer()
-                if case .ready(let plan, _) = folderPicker.transferReview {
+                if case .ready(let plan) = folderPicker.transferReview {
                     Button(action: confirmTransfer) {
                         HStack(spacing: 8) {
                             Text(plan.action.confirmationTitle)

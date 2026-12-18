@@ -12,7 +12,7 @@ import Testing
         #expect(FileCommand.action(in: input) == .move)
         #expect(command.action == .move)
         #expect(command.filename == "Relatório para Ana.pdf")
-        #expect(command.folderName == "Receitas de família")
+        #expect(command.targetName == "Receitas de família")
     }
 
     @Test(arguments: [
@@ -24,12 +24,26 @@ import Testing
         #expect(FileCommand.action(in: input) == .copy)
         #expect(command.action == .copy)
         #expect(command.filename == "Relatório para Ana.pdf")
-        #expect(command.folderName == "Receitas de família")
+        #expect(command.targetName == "Receitas de família")
+    }
+
+    @Test(arguments: [
+        #"renomeie "Relatório para Ana.pdf" para "Relatório final.pdf""#,
+        #"  RENOMEAR   “Relatório para Ana.pdf”  PARA “Relatório final.pdf”  "#
+    ])
+    func parsesTheFullNewFilename(_ input: String) throws {
+        let command = try FileCommand(parsing: input)
+        #expect(FileCommand.action(in: input) == .rename)
+        #expect(command.action == .rename)
+        #expect(command.filename == "Relatório para Ana.pdf")
+        #expect(command.targetName == "Relatório final.pdf")
     }
 
     @Test(arguments: [
         "mova Relatório.pdf para Receitas",
         #"apague "Relatório.pdf" para "Receitas""#,
+        #"renomeie "a.txt" e "b.txt" para "novo.txt""#,
+        #"renomeie "a.txt" para "novo.txt" e substitua o existente"#,
         #"copie "a.txt" e "b.txt" para "Receitas""#,
         #"mova "a.txt" e "b.txt" para "Receitas""#,
         #"mova "a.txt" para "Receitas" e apague a origem"#,
@@ -43,6 +57,8 @@ import Testing
     @Test(arguments: [
         #"mova "../a.txt" para "Receitas""#,
         #"copie "a.txt" para "Pessoal/Receitas""#,
+        #"renomeie "a.txt" para "Pessoal/novo.txt""#,
+        #"renomeie "a.txt" para "..""#,
         #"mova "a.txt" para "..""#,
         #"mova "   " para "Receitas""#,
         "mova \"a\0.txt\" para \"Receitas\""
@@ -54,6 +70,7 @@ import Testing
     @Test func ordinarySearchTermsDoNotEnterCommandMode() {
         #expect(FileCommand.action(in: "Mováveis.pdf") == nil)
         #expect(FileCommand.action(in: "Copiadora.pdf") == nil)
+        #expect(FileCommand.action(in: "Renomeados.pdf") == nil)
         #expect(FileCommand.action(in: "Receitas da Ana") == nil)
     }
 }
