@@ -1,0 +1,121 @@
+import AppKit
+import StogyCore
+import SwiftData
+
+@main
+struct OperationHistorySmoke {
+    @MainActor
+    static func main() async throws {
+        let files = FileManager.default
+        // Keep the bookmark path free of the /var alias for the temporary directory.
+        let temporary = files.homeDirectoryForCurrentUser
+            .appending(path: "StogyHistorySmoke-\(UUID())", directoryHint: .isDirectory)
+        try files.createDirectory(at: temporary, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: temporary) }
+        guard let canonical = realpath(temporary.path, nil) else { throw POSIXError(.ENOENT) }
+        defer { free(canonical) }
+        let root = URL(fileURLWithPath: String(cString: canonical), isDirectory: true)
+        let downloads = root.appending(path: "Downloads", directoryHint: .isDirectory)
+        let destination = root.appending(path: "Destino", directoryHint: .isDirectory)
+        let simulatedTrash = root.appending(path: "Lixo simulado", directoryHint: .isDirectory)
+        for directory in [downloads, destination, simulatedTrash] {
+            try files.createDirectory(at: directory, withIntermediateDirectories: false)
+        }
+        let contents = Data("arquivo fictício".utf8)
+        for name in ["mover.txt", "copiar.txt", "renomear.txt", "descartar.txt", "falha.txt"] {
+            try contents.write(to: downloads.appending(path: name))
+        }
+
+        let storeURL = root.appending(path: "History.store")
+        let history = OperationHistory(fileURL: storeURL)
+        let suite = "dev.stogy.history-tests.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let bookmarks = FolderBookmarkStore(directory: root.appending(path: "Bookmarks"))
+        let picker = FolderPicker(defaults: defaults, bookmarks: bookmarks, history: history,
+                                  sendToTrash: { plan, approved in
+            precondition(approved)
+            let target = simulatedTrash.appending(path: plan.source.lastPathComponent)
+            try FileManager.default.moveItem(at: plan.source, to: target)
+            return target
+        })
+        picker.register(destination, replacing: nil)
+        precondition(picker.settingsError == nil)
+        await wait(picker, "destino cadastrado") { !picker.loading }
+
+        let context = try history.open().mainContext
+        func entries() throws -> [OperationHistoryEntry] {
+            try context.fetch(FetchDescriptor(sortBy: [SortDescriptor(\OperationHistoryEntry.completedAt, order: .reverse)]))
+        }
+
+        picker.screen = .destinations
+        picker.resolveCommand(#"renomeie "renomear.txt" para "renomeado.txt""#, from: downloads)
+        await wait(picker, "prévia de renomeação") { if case .ready = picker.transferReview { return true }; return false }
+        try check(entries().isEmpty)
+        picker.cancelReview()
+        picker.confirmReview()
+        try check(entries().isEmpty)
+
+        let occupied = downloads.appending(path: "ocupado.txt")
+        picker.resolveCommand(#"renomeie "falha.txt" para "ocupado.txt""#, from: downloads)
+        await wait(picker, "prévia antes da colisão") { if case .ready = picker.transferReview { return true }; return false }
+        let otherContents = Data("outro arquivo fictício".utf8)
+        try otherContents.write(to: occupied, options: .withoutOverwriting)
+        picker.confirmReview()
+        await wait(picker, "colisão de nome após a prévia") { if case .failed = picker.transferReview { return true }; return false }
+        try check(entries().isEmpty)
+        try check(Data(contentsOf: occupied) == otherContents)
+        try check(Data(contentsOf: downloads.appending(path: "falha.txt")) == contents)
+        picker.cancelReview()
+
+        let cases: [(String, FileCommand.Action, URL, URL)] = [
+            (#"mova "mover.txt" para "Destino""#, .move, downloads.appending(path: "mover.txt"), destination.appending(path: "mover.txt")),
+            (#"copie "copiar.txt" para "Destino""#, .copy, downloads.appending(path: "copiar.txt"), destination.appending(path: "copiar.txt")),
+            (#"renomeie "renomear.txt" para "renomeado.txt""#, .rename, downloads.appending(path: "renomear.txt"), downloads.appending(path: "renomeado.txt")),
+            (#"envie "descartar.txt" ao Lixo"#, .trash, downloads.appending(path: "descartar.txt"), simulatedTrash.appending(path: "descartar.txt")),
+        ]
+        for (index, item) in cases.enumerated() {
+            let (command, action, source, target) = item
+            picker.resolveCommand(command, from: downloads)
+            await wait(picker, "prévia de \(action)") { if case .ready = picker.transferReview { return true }; return false }
+            try check(entries().count == index)
+            if action == .trash {
+                picker.confirmReview()
+                try check(entries().count == index)
+            }
+            picker.confirmReview(destructive: action == .trash)
+            picker.confirmReview(destructive: action == .trash)
+            await wait(picker, "resultado de \(action)") { if case .completed = picker.transferReview { return true }; return false }
+            let records = try entries()
+            precondition(records.count == index + 1)
+            let latest = records[0]
+            precondition(latest.action == action && latest.sourcePath == source.path && latest.destinationPath == target.path)
+            try check(Data(contentsOf: target) == contents)
+            precondition(files.fileExists(atPath: source.path) == (action == .copy))
+            picker.cancelReview()
+        }
+
+        let reopened = try OperationHistory(fileURL: storeURL).open()
+        let persisted = try reopened.mainContext.fetch(
+            FetchDescriptor(sortBy: [SortDescriptor(\OperationHistoryEntry.completedAt, order: .reverse)])
+        )
+        precondition(persisted.compactMap(\.action) == [.trash, .rename, .copy, .move])
+        precondition(!history.hasUnrecordedOperations)
+        let blockedStore = OperationHistory(fileURL: downloads.appending(path: "ocupado.txt/History.store"))
+        blockedStore.record(action: .rename, source: downloads.appending(path: "falha.txt"), destination: nil)
+        precondition(blockedStore.hasUnrecordedOperations)
+        try check(entries().count == cases.count)
+        print("Histórico local: quatro ações, ordem, persistência, cancelamento, colisão e falha separada de gravação.")
+    }
+
+    static func check(_ condition: Bool, file: StaticString = #fileID, line: UInt = #line) {
+        precondition(condition, file: file, line: line)
+    }
+
+    @MainActor
+    static func wait(_ picker: FolderPicker, _ description: String, until condition: () -> Bool) async {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !condition() && .now < deadline { try? await Task.sleep(for: .milliseconds(15)) }
+        precondition(condition(), "Estado não atingido: \(description). \(String(describing: picker.transferReview))")
+    }
+}

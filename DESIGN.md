@@ -108,7 +108,7 @@ Sucesso: “4 arquivos movidos”, destino, botão fechar, opção desfazer apen
 
 ### 3.7 History / Settings
 
-Histórico: operações por data, ação, quantidade e resultado, com detalhes por arquivo e undo quando possível. Settings: atalho configurável, pastas autorizadas, aparência (sistema por padrão), voz e preferências de privacidade. Evitar informações sensíveis em previews, logs e fixtures.
+O histórico abre em uma janela própria a partir da barra de menus. A lista ordena as operações concluídas por data e hora, da mais recente à mais antiga. Cada linha mostra a ação, a quantidade e o resultado. Expanda a linha para consultar os caminhos por arquivo. Desfazer fica para um incremento posterior. Settings: atalho configurável, pastas autorizadas, aparência (sistema por padrão), voz e preferências de privacidade. Evitar informações sensíveis em previews, logs e fixtures.
 
 ## 4. Implementação em SwiftUI e AppKit
 

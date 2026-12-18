@@ -117,6 +117,12 @@ A busca ignora diferenças de maiúsculas e acentos. Após a confirmação, o St
 
 A prova com App Sandbox usou uma origem fictícia e uma pasta de destino autorizada por bookmark, ambas temporárias. Verificou que Enter simples e Esc preservam a origem, que mudanças entre a prévia e a confirmação bloqueiam a operação e que a confirmação válida move o arquivo para o caminho exibido.
 
+## Histórico local da v0.6
+
+Abra **Histórico…** pelo menu do Stogy na barra de menus. A lista mostra as operações concluídas, da mais recente à mais antiga. Expanda uma linha para consultar a origem e o destino registrados. Para um envio ao Lixo, o resultado identifica o Lixo mesmo quando o macOS não informa o caminho do item enviado.
+
+O SwiftData grava a ação, a data e os caminhos no contêiner local do Stogy, sem sincronização com o iCloud. O histórico começa a ser preenchido a partir deste incremento.
+
 ## Build e testes do launcher
 
 Execute na raiz do projeto. Os testes usam arquivos temporários. O teste do painel também usa uma sessão gráfica do macOS.
@@ -140,8 +146,13 @@ xcrun swiftc -swift-version 6 -I "$stogy_products" "$stogy_products/StogyCore.o"
   Stogy/Download.swift Stogy/DownloadPicker.swift \
   Stogy/DestinationFolder.swift Stogy/DownloadMove.swift Stogy/FolderPicker.swift \
   Stogy/LauncherAppearance.swift Stogy/NaturalTransferInterpreter.swift Stogy/SearchPanel.swift \
-  Stogy/TransferPreviewView.swift Tests/PanelSmoke.swift \
+  Stogy/OperationHistory.swift Stogy/TransferPreviewView.swift Tests/PanelSmoke.swift \
   -o "$stogy_build/PanelSmoke" && "$stogy_build/PanelSmoke"
+xcrun swiftc -swift-version 6 -I "$stogy_products" "$stogy_products/StogyCore.o" \
+  Stogy/Download.swift Stogy/DestinationFolder.swift Stogy/DownloadMove.swift Stogy/FolderPicker.swift \
+  Stogy/LauncherAppearance.swift Stogy/NaturalTransferInterpreter.swift Stogy/OperationHistory.swift \
+  Tests/OperationHistorySmoke.swift \
+  -o "$stogy_build/OperationHistorySmoke" && "$stogy_build/OperationHistorySmoke"
 xcrun swiftc -swift-version 6 -I "$stogy_products" "$stogy_products/StogyCore.o" \
   Stogy/NaturalTransferInterpreter.swift Tests/NaturalTransferSmoke.swift -o "$stogy_build/NaturalTransferSmoke"
 "$stogy_build/NaturalTransferSmoke"

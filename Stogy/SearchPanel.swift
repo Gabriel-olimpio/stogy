@@ -4,7 +4,7 @@ import StogyCore
 import SwiftUI
 
 final class SearchPanel: NSPanel, NSTextFieldDelegate {
-    static let shared = SearchPanel()
+    static let shared = SearchPanel(folderPicker: FolderPicker(history: .shared))
     let picker = DownloadPicker()
     let folderPicker: FolderPicker
 

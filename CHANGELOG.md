@@ -1,6 +1,10 @@
 # Changelog do Stogy
 
-## Em desenvolvimento · v0.5
+## Em desenvolvimento · v0.6
+
+- Adicionado o histórico local das operações concluídas, com data, ação e caminhos consultáveis em uma janela acessível pela barra de menus.
+
+## v0.5
 
 - Adicionados pedidos em linguagem natural para enviar um arquivo de Downloads ao Lixo. O launcher mostra a origem e exige a confirmação pelo botão destrutivo.
 

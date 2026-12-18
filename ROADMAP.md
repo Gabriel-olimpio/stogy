@@ -8,8 +8,8 @@ O Stogy é um organizador de arquivos local-first para macOS. Cada versão abaix
 | v0.2 · File System Engine | Simulação e operações de arquivo confirmáveis, com testes temporários e PoC de permissões | Em desenvolvimento |
 | v0.3 · Native Launcher | Painel SwiftUI na barra de menus e fluxo controlado de prévia, acessível por atalho | Fluxo de movimentação entregue |
 | v0.4 · Command Pipeline | Interpretar comandos controlados, resolver caminhos, validar, confirmar e executar o plano | Concluída |
-| v0.5 · AI Integration | Interpretador estruturado com Foundation Models. Medir precisão e latência com pelo menos 20 pedidos rotulados, incluindo ambiguidades e pedidos inválidos | Em desenvolvimento |
-| v0.6 · History & Undo | Histórico local e desfazer as operações suportadas | Planejada |
+| v0.5 · AI Integration | Interpretador estruturado com Foundation Models. Medir precisão e latência com pelo menos 20 pedidos rotulados, incluindo ambiguidades e pedidos inválidos | Concluída |
+| v0.6 · History & Undo | Histórico local e desfazer as operações suportadas | Em desenvolvimento |
 | v0.7 · Voice & Advanced Search | Entrada por voz e busca avançada dentro do escopo autorizado | Planejada |
 | v0.8 · Private Beta | Teste em Macs reais, auditoria de permissões e distribuição restrita | Planejada |
 | v1.0 · Public Release | CI, assinatura, desempenho e validação para distribuição pública | Planejada |
@@ -48,5 +48,10 @@ O Stogy é um organizador de arquivos local-first para macOS. Cada versão abaix
 - A avaliação deste incremento acertou 41 de 44 pedidos fictícios, com mediana de 2,15 s. Interpretou as 8 renomeações do conjunto e recusou os 18 pedidos inválidos ou ambíguos.
 - O launcher interpreta pedidos para enviar ao Lixo um arquivo de Downloads. O teste gráfico confirmou o bloqueio por Enter e ⌘Enter e o envio pelo botão destrutivo. A prova com App Sandbox e Lixo simulado verificou cancelamento, recusa da origem substituída após a prévia e envio somente após aprovação.
 - A avaliação deste incremento acertou 53 de 59 pedidos fictícios, com mediana de 2,14 s. Interpretou 7 de 8 pedidos de envio ao Lixo e recusou os 25 pedidos inválidos ou ambíguos.
+
+## Incrementos da v0.6
+
+- O launcher registra movimentação, cópia, renomeação e envio ao Lixo concluídos em um banco SwiftData local. O menu da barra de menus abre a consulta por data e hora, com caminhos por arquivo.
+- O teste com arquivos fictícios verificou que cancelamento, falha de execução e confirmação repetida não geram entradas indevidas. A prova com App Sandbox reabriu o mesmo banco em outro processo e apresentou os quatro registros na janela de histórico.
 
 O [plano anterior](tasks/plan.md) e seu [checklist](tasks/todo.md) registram o protótipo macOS preservado no repositório.

@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct StogyApp: App {
+    @Environment(\.openWindow) private var openWindow
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {
@@ -11,11 +12,22 @@ struct StogyApp: App {
             if delegate.shortcutUnavailable {
                 Text("Atalho ⌃⌥Espaço indisponível")
             }
+            Button("Histórico…") {
+                openWindow(id: "history")
+                NSApp.activate()
+            }
             Button("Configurar pastas…") { SearchPanel.shared.showFolderSettings() }
             Divider()
             Button("Encerrar Stogy") { NSApp.terminate(nil) }
                 .keyboardShortcut("q")
         }
+
+        Window("Histórico de operações", id: "history") {
+            OperationHistoryView(history: .shared)
+        }
+        .defaultSize(width: 580, height: 420)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
     }
 }
 

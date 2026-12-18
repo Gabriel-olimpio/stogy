@@ -240,7 +240,9 @@ final class FolderPicker: ObservableObject {
         let sendToTrash = self.sendToTrash
         runFileOperation({ try plan.execute(using: bases, sendToTrash: sendToTrash) }) { result in
             switch result {
-            case .success(let destination): self.transferReview = .completed(destination, plan.action)
+            case .success(let destination):
+                self.history?.record(action: plan.action, source: plan.paths.source, destination: destination)
+                self.transferReview = .completed(destination, plan.action)
             case .failure(let error):
                 self.transferReview = .failed(Self.transferMessage(for: error, action: plan.action, fallback: "Não foi possível concluir a operação."))
             }
@@ -354,6 +356,7 @@ final class FolderPicker: ObservableObject {
     private(set) var query = ""
     private let defaults: UserDefaults
     private let bookmarks: FolderBookmarkStore
+    private let history: OperationHistory?
     private let sendToTrash: @Sendable (TrashPlan, Bool) throws -> URL?
     private var folders: [DestinationFolder] = []
     private var loadTask: Task<Void, Never>?
@@ -366,11 +369,13 @@ final class FolderPicker: ObservableObject {
             directory: URL.applicationSupportDirectory
                 .appendingPathComponent("Stogy/Bookmarks", isDirectory: true)
         ),
+        history: OperationHistory? = nil,
         interpretTransfer: @escaping @Sendable (String) async throws -> FileCommand = NaturalTransferInterpreter.interpret,
         sendToTrash: @escaping @Sendable (TrashPlan, Bool) throws -> URL? = StogyCore.trashFile
     ) {
         self.defaults = defaults
         self.bookmarks = bookmarks
+        self.history = history
         self.sendToTrash = sendToTrash
         self.interpretTransfer = interpretTransfer
         bases = FolderBase.load(from: defaults)

@@ -1,7 +1,7 @@
 import Foundation
 
 public struct FileCommand: Equatable, Sendable {
-    public enum Action: Equatable, Sendable {
+    public enum Action: String, Equatable, Sendable {
         case move
         case copy
         case rename
