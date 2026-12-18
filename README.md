@@ -64,7 +64,19 @@ Para verificar pelo seletor sem usar arquivos pessoais, crie uma pasta de teste 
 
 Se o Xcode exibir **Missing package product 'StogyCore'**, feche as janelas em que o pacote está aberto separadamente e feche o projeto Stogy. Reabra apenas o `Stogy.xcodeproj`. Você pode acessar o código do pacote pelo navegador do próprio projeto. Se o erro persistir, use **File → Packages → Resolve Package Versions**.
 
-## Como usar
+## Comandos escritos da v0.4
+
+Abra o launcher com **⌃⌥Espaço** e digite um comando como este.
+
+```text
+mova "Relatório.pdf" para "Receitas"
+```
+
+Use `mova` ou `mover` e coloque entre aspas o nome completo do arquivo, com extensão, e o nome da pasta. O arquivo é buscado em Downloads e a pasta nas bases autorizadas e em suas subpastas. O comando usa os nomes completos como aparecem no Finder, incluindo acentos e maiúsculas. Para selecionar um arquivo pela busca comum, digite parte do nome.
+
+Pressione **Enter** para revisar. Se houver pastas com o mesmo nome, selecione o caminho correto com **↑/↓** e pressione **Enter**. A prévia mostra os caminhos completos de origem e destino. Só confirme com **Mover 1 arquivo** ou **⌘Enter** depois de conferir o plano. **Esc** volta ao comando para edição.
+
+## Selecionar arquivos e pastas manualmente
 
 1. Pressione **⌃⌥Espaço** para abrir o painel. Você também pode abrir pelo menu do Stogy.
 2. Digite parte do nome do arquivo em Downloads, use **↑/↓** para navegar e pressione **Enter** para escolher.

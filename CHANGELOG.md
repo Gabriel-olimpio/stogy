@@ -1,6 +1,10 @@
 # Changelog do Stogy
 
-## Em desenvolvimento · v0.3
+## Em desenvolvimento · v0.4
+
+- Adicionado o comando escrito `mova "arquivo.ext" para "Pasta"` ao launcher. A resolução usa Downloads e as pastas autorizadas, pede escolha quando há pastas homônimas e abre a prévia para confirmação explícita.
+
+## v0.3
 
 - O launcher executa a movimentação do arquivo somente após aprovação explícita da prévia. O StogyCore revalida as duas pastas e o arquivo e usa renomeação exclusiva para preservar destinos ocupados.
 
