@@ -2,6 +2,12 @@
 
 ## Em desenvolvimento · v0.2
 
+- Adicionado o envio aprovado de um arquivo ao Lixo pela API do macOS, com revalidação da origem e tentativa de restauração sem sobrescrita quando o envio falha.
+- Testes com arquivos fictícios cobrem cancelamento, substituição da origem, links simbólicos e recuperação usando uma pasta temporária como Lixo.
+
+- Adicionada a renomeação aprovada de um arquivo na mesma pasta, com validação de nome, revalidação após a prévia e proteção contra sobrescrita.
+- Testes temporários cobrem aprovação, nomes inválidos, nomes ocupados, links simbólicos quebrados e substituição da origem.
+
 - Adicionada a cópia aprovada de um arquivo. O motor verifica novamente a origem e as pastas, preserva o original e só publica a cópia completa quando o destino está livre.
 - Testes de cópia cobrem mudanças durante a transferência, falha de gravação e limpeza do temporário.
 

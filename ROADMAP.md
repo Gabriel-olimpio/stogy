@@ -19,7 +19,9 @@ O Stogy é um organizador de arquivos local-first para macOS. Cada versão abaix
 - Prévia de movimentação de um arquivo concluída e validada pelo usuário.
 - Movimento aprovado e revalidado implementado no StogyCore e validado em diretórios temporários.
 - PoC de App Sandbox validada no Mac. Confirmados acesso bloqueado antes da seleção, cancelamento da prévia, movimento aprovado e controle externo bloqueado.
-- Cópia aprovada implementada no StogyCore com revalidação antes e depois de gravar o temporário, publicação sem sobrescrita e testes de falha. Aguardando validação do usuário.
-- Próximo incremento proposto. Adicionar a renomeação aprovada ao motor. Lixo e persistência do acesso por bookmarks seguem em incrementos próprios.
+- Cópia aprovada implementada no StogyCore com revalidação antes e depois de gravar o temporário, publicação sem sobrescrita e testes de falha.
+- Renomeação aprovada implementada no StogyCore. Valida o novo nome, revalida a origem e a pasta e preserva entradas ocupadas. Aguardando validação do usuário.
+- Envio aprovado ao Lixo implementado no StogyCore para um arquivo por vez. Testes com Lixo simulado em diretórios temporários verificam aprovação, revalidação e recuperação. Aguardando validação do usuário.
+- Próximo incremento proposto. Validar a persistência do acesso a pastas autorizadas por bookmarks do macOS.
 
 O [plano anterior](tasks/plan.md) e seu [checklist](tasks/todo.md) registram o protótipo macOS preservado no repositório.

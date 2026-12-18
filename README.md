@@ -4,13 +4,34 @@ Stogy é um app nativo para macOS que organiza arquivos de Downloads pelo teclad
 
 ## Desenvolvimento do StogyCore
 
-O pacote Swift local contém a listagem de arquivos, a prévia e a movimentação com aprovação. Os testes usam diretórios temporários. A partir da raiz do repositório, execute:
+O pacote Swift local lista arquivos e prepara a prévia para mover, copiar, renomear ou enviar um arquivo ao Lixo após aprovação. Os testes usam arquivos fictícios em diretórios temporários. A partir da raiz do repositório, execute:
 
 ```sh
 xcrun swift test --package-path StogyCore
 ```
 
-O motor prepara um plano dentro de uma única pasta-base autorizada, em caminho canônico. Depois da confirmação, revalida o arquivo e as pastas e move em um único volume compatível com renomeação exclusiva. A integração com as permissões do app fica para a PoC com App Sandbox. Acompanhe os incrementos no [roadmap](ROADMAP.md) e as entregas no [changelog](CHANGELOG.md).
+O motor prepara um plano dentro de uma única pasta-base autorizada, em caminho canônico. Depois da confirmação, revalida o arquivo e as pastas. A movimentação ocorre em um único volume compatível com renomeação exclusiva. A cópia grava os dados e atributos estendidos em um temporário no destino e publica o arquivo completo sem sobrescrever. A cópia tem permissões próprias e não preserva a ACL nem os horários da origem. A renomeação recebe o novo nome completo e mantém o arquivo na mesma pasta. Nomes que o volume considera equivalentes a uma entrada existente são tratados como ocupados. A PoC abaixo verifica o acesso concedido pelo seletor do macOS.
+
+No envio ao Lixo, o motor revalida a origem e usa uma pasta temporária privada ao lado do arquivo antes de chamar a API do macOS. Em caso de falha, tenta restaurar o arquivo sem sobrescrever o nome original. Se o nome estiver ocupado, informa onde o arquivo foi preservado. O macOS recebe o caminho temporário. A restauração pelo Finder para o local original fica sem garantia. Os testes substituem o Lixo por uma pasta temporária e cobrem recuperação após falhas.
+
+Acompanhe os incrementos no [roadmap](ROADMAP.md) e as entregas no [changelog](CHANGELOG.md).
+
+## Prova de movimentação com App Sandbox
+
+Rode na raiz do repositório, com o Xcode selecionado e uma sessão gráfica ativa:
+
+```sh
+bash PoC/SandboxMove/run.sh
+```
+
+O script compila e assina um app local e cria uma pasta exclusiva de teste chamada `StogySandboxMoveTest.*` no diretório pessoal. A pasta contém somente os arquivos fictícios da prova. O script imprime o seu caminho e o caminho do log.
+
+1. Confira o aviso de acesso bloqueado e clique em **Selecionar pasta de teste**.
+2. Selecione a pasta **Autorizada** e clique em **Autorizar pasta**.
+3. Confira origem e destino. Clique em **Cancelar** para conferir que o arquivo continua em Origem. Reabra o seletor e autorize a mesma pasta.
+4. Clique em **Confirmar movimento**. A PoC verifica que o arquivo saiu de Origem, que os bytes em Destino permanecem íntegros e que o controle fora da pasta selecionada segue bloqueado.
+
+O acesso concedido pelo seletor vale durante a prévia e a execução. A PoC encerra esse acesso ao cancelar ou terminar. A persistência por bookmarks fica para uma verificação própria. Ao terminar, use os caminhos impressos para localizar o app e a pasta de teste.
 
 ## Executar o protótipo macOS
 
