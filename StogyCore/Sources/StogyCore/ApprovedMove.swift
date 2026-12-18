@@ -2,59 +2,70 @@ import Darwin
 import Foundation
 
 struct MovePlan {
-    let source: URL
-    let destination: URL
+    fileprivate let transfer: FileTransferPlan
 
-    fileprivate let paths: MovePaths
-    fileprivate let snapshot: MoveSnapshot
+    var source: URL { transfer.source }
+    var destination: URL { transfer.destination }
 }
 
 /// Prepares a preview within a canonical directory that the caller is authorized to use.
 func prepareMove(from source: URL, into directory: URL, within authorizedDirectory: URL) throws -> MovePlan {
-    let paths = try MovePaths(source: source, destinationDirectory: directory, root: authorizedDirectory)
-    return try paths.withDirectories { handles in
-        let snapshot = try handles.snapshot(of: paths.filename)
-        try handles.checkVacancy(of: paths.filename)
-        return MovePlan(
-            source: source,
-            destination: directory.appendingPathComponent(paths.filename, isDirectory: false),
-            paths: paths,
-            snapshot: snapshot
-        )
-    }
+    MovePlan(transfer: try FileTransferPlan(from: source, into: directory, within: authorizedDirectory))
 }
 
-/// Executes the exact plan shown to the user after an explicit confirmation.
+/// Executes the exact move shown to the user after an explicit confirmation.
 func moveFile(_ plan: MovePlan, approved: Bool) throws -> URL {
     guard approved else { throw MoveError.approvalRequired }
 
-    return try plan.paths.withDirectories { handles in
-        let filename = plan.paths.filename
-        let current = try handles.snapshot(of: filename)
-        guard current.root == plan.snapshot.root else { throw MoveError.outsideAuthorizedDirectory }
-        guard current.sourceParent == plan.snapshot.sourceParent,
-              current.source == plan.snapshot.source,
-              current.sourceChangeSeconds == plan.snapshot.sourceChangeSeconds,
-              current.sourceChangeNanoseconds == plan.snapshot.sourceChangeNanoseconds else {
-            throw MoveError.sourceChanged
-        }
-        guard current.destinationParent == plan.snapshot.destinationParent else {
-            throw MoveError.destinationChanged
-        }
-        try handles.checkVacancy(of: filename)
-
-        // The filesystem enforces vacancy at rename time, including after the check above.
-        let flags = UInt32(RENAME_EXCL | RENAME_NOFOLLOW_ANY)
-        guard renameatx_np(handles.source, filename, handles.destination, filename, flags) == 0 else {
-            let code = errno
-            if code == EEXIST { throw MoveError.destinationOccupied }
-            throw posixError(code)
-        }
+    return try plan.transfer.withRevalidatedDirectories { handles in
+        let filename = plan.transfer.filename
+        try handles.publishExclusively(from: handles.source, named: filename, as: filename)
         return plan.destination
     }
 }
 
-fileprivate struct MovePaths {
+struct FileTransferPlan {
+    let source: URL
+    let destination: URL
+
+    private let paths: TransferPaths
+    private let snapshot: TransferSnapshot
+
+    var filename: String { paths.filename }
+
+    init(from source: URL, into directory: URL, within authorizedDirectory: URL) throws {
+        let paths = try TransferPaths(source: source, destinationDirectory: directory, root: authorizedDirectory)
+        self.source = source
+        destination = directory.appendingPathComponent(paths.filename, isDirectory: false)
+        self.paths = paths
+        snapshot = try paths.withDirectories { handles in
+            let current = try handles.snapshot(of: paths.filename)
+            try handles.checkVacancy(of: paths.filename)
+            return current
+        }
+    }
+
+    func withRevalidatedDirectories<Result>(_ body: (TransferDirectories) throws -> Result) throws -> Result {
+        try paths.withDirectories { handles in
+            let current = try handles.snapshot(of: filename)
+            guard current.root == snapshot.root else { throw MoveError.outsideAuthorizedDirectory }
+            guard current.sourceParent == snapshot.sourceParent,
+                  current.source == snapshot.source else { throw MoveError.sourceChanged }
+            guard current.destinationParent == snapshot.destinationParent else { throw MoveError.destinationChanged }
+            try handles.checkVacancy(of: filename)
+            return try body(handles)
+        }
+    }
+
+    func revalidateOpenSource(_ descriptor: Int32) throws {
+        var info = stat()
+        guard fstat(descriptor, &info) == 0 else { throw posixError(errno) }
+        guard info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
+              FileVersion(info) == snapshot.source else { throw MoveError.sourceChanged }
+    }
+}
+
+fileprivate struct TransferPaths {
     let root: URL
     let sourceParent: String
     let destinationParent: String
@@ -88,7 +99,7 @@ fileprivate struct MovePaths {
         return relative.isEmpty ? "." : relative.joined(separator: "/")
     }
 
-    func withDirectories<Result>(_ body: (MoveDirectories) throws -> Result) throws -> Result {
+    func withDirectories<Result>(_ body: (TransferDirectories) throws -> Result) throws -> Result {
         let flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW_ANY
         let rootFD = open(root.path, flags)
         guard rootFD >= 0 else { throw directoryError(errno, .outsideAuthorizedDirectory) }
@@ -102,7 +113,7 @@ fileprivate struct MovePaths {
         guard destinationFD >= 0 else { throw directoryError(errno, .invalidDestinationDirectory) }
         defer { close(destinationFD) }
 
-        return try body(MoveDirectories(root: rootFD, source: sourceFD, destination: destinationFD))
+        return try body(TransferDirectories(root: rootFD, source: sourceFD, destination: destinationFD))
     }
 
     private func directoryError(_ code: Int32, _ invalid: MoveError) -> any Error {
@@ -113,12 +124,12 @@ fileprivate struct MovePaths {
     }
 }
 
-fileprivate struct MoveDirectories {
-    let root: Int32
+struct TransferDirectories {
+    fileprivate let root: Int32
     let source: Int32
     let destination: Int32
 
-    func snapshot(of filename: String) throws -> MoveSnapshot {
+    fileprivate func snapshot(of filename: String) throws -> TransferSnapshot {
         var info = stat()
         guard fstatat(source, filename, &info, AT_SYMLINK_NOFOLLOW) == 0 else {
             let code = errno
@@ -127,13 +138,11 @@ fileprivate struct MoveDirectories {
         }
         guard info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else { throw MoveError.invalidSource }
 
-        return try MoveSnapshot(
+        return try TransferSnapshot(
             root: identity(of: root),
             sourceParent: identity(of: source),
             destinationParent: identity(of: destination),
-            source: FileIdentity(info),
-            sourceChangeSeconds: info.st_ctimespec.tv_sec,
-            sourceChangeNanoseconds: info.st_ctimespec.tv_nsec
+            source: FileVersion(info)
         )
     }
 
@@ -146,6 +155,16 @@ fileprivate struct MoveDirectories {
         guard code == ENOENT else { throw posixError(code) }
     }
 
+    func publishExclusively(from directory: Int32, named name: String, as filename: String) throws {
+        // Vacancy is enforced by the filesystem at the time of publication.
+        let flags = UInt32(RENAME_EXCL | RENAME_NOFOLLOW_ANY)
+        guard renameatx_np(directory, name, destination, filename, flags) == 0 else {
+            let code = errno
+            if code == EEXIST { throw MoveError.destinationOccupied }
+            throw posixError(code)
+        }
+    }
+
     private func identity(of descriptor: Int32) throws -> FileIdentity {
         var info = stat()
         guard fstat(descriptor, &info) == 0 else { throw posixError(errno) }
@@ -153,13 +172,23 @@ fileprivate struct MoveDirectories {
     }
 }
 
-fileprivate struct MoveSnapshot {
+fileprivate struct TransferSnapshot {
     let root: FileIdentity
     let sourceParent: FileIdentity
     let destinationParent: FileIdentity
-    let source: FileIdentity
-    let sourceChangeSeconds: Int
-    let sourceChangeNanoseconds: Int
+    let source: FileVersion
+}
+
+fileprivate struct FileVersion: Equatable {
+    let identity: FileIdentity
+    let changeSeconds: Int
+    let changeNanoseconds: Int
+
+    init(_ info: stat) {
+        identity = FileIdentity(info)
+        changeSeconds = info.st_ctimespec.tv_sec
+        changeNanoseconds = info.st_ctimespec.tv_nsec
+    }
 }
 
 fileprivate struct FileIdentity: Equatable {
@@ -176,6 +205,6 @@ fileprivate struct FileIdentity: Equatable {
     }
 }
 
-private func posixError(_ code: Int32) -> POSIXError {
+func posixError(_ code: Int32) -> POSIXError {
     POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
 }

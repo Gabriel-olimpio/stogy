@@ -3,7 +3,7 @@ import Testing
 @testable import StogyCore
 
 // Helper para criar e gerenciar a pasta temporária única
-private func makeTemporaryDirectory() throws -> URL {
+func makeTemporaryDirectory() throws -> URL {
     let dir = FileManager.default.temporaryDirectory
         .appendingPathComponent("StogyCoreTests-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

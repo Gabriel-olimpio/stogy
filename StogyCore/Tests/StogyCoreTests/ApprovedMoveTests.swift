@@ -4,7 +4,7 @@ import Testing
 @testable import StogyCore
 
 @Test func movesOnlyAfterApproval() throws {
-    try withMoveFixture { root, source, directory in
+    try withTransferFixture { root, source, directory in
         let plan = try prepareMove(from: source, into: directory, within: root)
         let target = directory.appendingPathComponent("sample.txt")
         #expect(plan.source == source)
@@ -29,7 +29,7 @@ import Testing
 }
 
 @Test func rejectsSourceReplacedAfterPreview() throws {
-    try withMoveFixture { root, source, directory in
+    try withTransferFixture { root, source, directory in
         let plan = try prepareMove(from: source, into: directory, within: root)
         let original = root.appendingPathComponent("saved.txt")
         try FileManager.default.moveItem(at: source, to: original)
@@ -45,7 +45,7 @@ import Testing
 }
 
 @Test func rejectsSourceEditedAfterPreview() throws {
-    try withMoveFixture { root, source, directory in
+    try withTransferFixture { root, source, directory in
         let plan = try prepareMove(from: source, into: directory, within: root)
         let editor = try FileHandle(forWritingTo: source)
         defer { try? editor.close() }
@@ -60,7 +60,7 @@ import Testing
 }
 
 @Test func rejectsDestinationRecreatedAtSamePath() throws {
-    try withMoveFixture { root, source, directory in
+    try withTransferFixture { root, source, directory in
         let manager = FileManager.default
         let plan = try prepareMove(from: source, into: directory, within: root)
         let originalDirectory = root.appendingPathComponent("OldDestination")
@@ -77,7 +77,7 @@ import Testing
 }
 
 @Test func rejectsCollisionCreatedAfterPreview() throws {
-    try withMoveFixture { root, source, directory in
+    try withTransferFixture { root, source, directory in
         let plan = try prepareMove(from: source, into: directory, within: root)
         let existing = Data("existing destination".utf8)
         try existing.write(to: plan.destination)
@@ -91,7 +91,7 @@ import Testing
 }
 
 @Test func rejectsPathsOutsideTheAuthorizedRoot() throws {
-    try withMoveFixture { root, source, directory in
+    try withTransferFixture { root, source, directory in
         let sourceParent = source.deletingLastPathComponent()
         #expect(throws: MoveError.outsideAuthorizedDirectory) {
             try prepareMove(from: source, into: directory, within: sourceParent)
@@ -103,7 +103,7 @@ import Testing
 }
 
 @Test func rejectsIntermediateSymbolicLinkWhenRevalidating() throws {
-    try withMoveFixture { root, source, directory in
+    try withTransferFixture { root, source, directory in
         let manager = FileManager.default
         let nested = directory.appendingPathComponent("Nested", isDirectory: true)
         try manager.createDirectory(at: nested, withIntermediateDirectories: false)
@@ -122,7 +122,7 @@ import Testing
     }
 }
 
-private func withMoveFixture(_ body: (URL, URL, URL) throws -> Void) throws {
+func withTransferFixture(_ body: (URL, URL, URL) throws -> Void) throws {
     let temporaryDirectory = try makeTemporaryDirectory()
     let manager = FileManager.default
     defer { try? manager.removeItem(at: temporaryDirectory) }
