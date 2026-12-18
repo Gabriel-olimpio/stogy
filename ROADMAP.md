@@ -16,8 +16,8 @@ O Stogy é um organizador de arquivos local-first para macOS. Cada versão abaix
 
 ## Incrementos da v0.2
 
-- Prévia de movimentação de um arquivo implementada. Aguardando validação do usuário.
-- Próximo incremento proposto. Revalidar e executar o movimento aprovado em diretórios temporários.
+- Prévia de movimentação de um arquivo concluída e validada pelo usuário.
+- Movimento aprovado e revalidado implementado no StogyCore. Verificação em diretórios temporários concluída. Aguardando validação do usuário.
 - Validar acesso com App Sandbox e adicionar cópia, renomeação e envio ao Lixo em incrementos próprios.
 
 O [plano anterior](tasks/plan.md) e seu [checklist](tasks/todo.md) registram o protótipo macOS preservado no repositório.

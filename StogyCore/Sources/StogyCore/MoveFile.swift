@@ -4,6 +4,10 @@ enum MoveError: Error, Equatable {
     case invalidSource
     case invalidDestinationDirectory
     case destinationOccupied
+    case approvalRequired
+    case outsideAuthorizedDirectory
+    case sourceChanged
+    case destinationChanged
 }
 
 /// Returns the proposed destination for a move between prevalidated paths.

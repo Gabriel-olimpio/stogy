@@ -4,13 +4,13 @@ Stogy é um app nativo para macOS que organiza arquivos de Downloads pelo teclad
 
 ## Desenvolvimento do StogyCore
 
-O pacote Swift local contém a listagem de arquivos e a simulação de movimentação. Os testes usam diretórios temporários. A partir da raiz do repositório, execute:
+O pacote Swift local contém a listagem de arquivos, a prévia e a movimentação com aprovação. Os testes usam diretórios temporários. A partir da raiz do repositório, execute:
 
 ```sh
 xcrun swift test --package-path StogyCore
 ```
 
-A prévia recebe o arquivo e uma pasta de destino existente e devolve o caminho proposto. O motor da nova versão está em desenvolvimento. Acompanhe os incrementos no [roadmap](ROADMAP.md) e as entregas no [changelog](CHANGELOG.md).
+O motor prepara um plano dentro de uma única pasta-base autorizada, em caminho canônico. Depois da confirmação, revalida o arquivo e as pastas e move em um único volume compatível com renomeação exclusiva. A integração com as permissões do app fica para a PoC com App Sandbox. Acompanhe os incrementos no [roadmap](ROADMAP.md) e as entregas no [changelog](CHANGELOG.md).
 
 ## Executar o protótipo macOS
 

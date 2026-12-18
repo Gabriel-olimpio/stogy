@@ -2,6 +2,9 @@
 
 ## Em desenvolvimento · v0.2
 
+- O StogyCore agora prepara e executa a movimentação de um arquivo após aprovação explícita. Revalida a identidade da origem e das pastas e usa renomeação exclusiva para preservar destinos ocupados.
+- Testes temporários cobrem aprovação recusada, alterações após a prévia, destino ocupado e escopo de caminhos.
+
 - Adicionada a simulação de movimentação. Retorna o caminho proposto e identifica origem inválida, pasta de destino inválida e nome ocupado.
 - Acrescentados testes com arquivos temporários para verificar a prévia sem efeitos no disco, colisões e links simbólicos.
 - Atualizada a metodologia de desenvolvimento e documentado o roadmap que antecipa o launcher nativo.
