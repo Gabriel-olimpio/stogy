@@ -31,7 +31,23 @@ O script compila e assina um app local e cria uma pasta exclusiva de teste chama
 3. Confira origem e destino. Clique em **Cancelar** para conferir que o arquivo continua em Origem. Reabra o seletor e autorize a mesma pasta.
 4. Clique em **Confirmar movimento**. A PoC verifica que o arquivo saiu de Origem, que os bytes em Destino permanecem íntegros e que o controle fora da pasta selecionada segue bloqueado.
 
-O acesso concedido pelo seletor vale durante a prévia e a execução. A PoC encerra esse acesso ao cancelar ou terminar. A persistência por bookmarks fica para uma verificação própria. Ao terminar, use os caminhos impressos para localizar o app e a pasta de teste.
+O acesso concedido pelo seletor vale durante a prévia e a execução. A PoC encerra esse acesso ao cancelar ou terminar. Ao terminar, use os caminhos impressos para localizar o app e a pasta de teste.
+
+## Prova de acesso persistente com App Sandbox
+
+Na raiz do Stogy, execute com o Xcode selecionado e uma sessão gráfica ativa.
+
+```sh
+bash PoC/SandboxMove/run.sh --bookmarks
+```
+
+Clique em **Autorizar pasta de teste** e confirme **Autorizada** no seletor. A pasta foi criada para esta execução e contém apenas arquivos fictícios. O primeiro processo salva o bookmark em armazenamento temporário e encerra. O script reabre o mesmo app assinado e imprime o resultado da segunda execução.
+
+Na segunda execução, a leitura fica bloqueada até a abertura do escopo. O bookmark permite ler o arquivo fictício e abri-lo para escrita sem alterar seus bytes. O controle em uma pasta vizinha continua bloqueado. Ao fechar o escopo, o arquivo autorizado volta a ficar inacessível.
+
+O `FolderBookmarkStore` do StogyCore grava cada bookmark em um arquivo por identificador. A URL resolvida fica acessível durante a operação. Quando o macOS sinaliza um bookmark obsoleto, o núcleo tenta renová-lo depois de conferir a identidade da pasta. Caso a permissão tenha sido perdida ou a pasta seja outra, é necessária uma nova seleção.
+
+A validação no Mac usou o comando **Abrir** do sistema para entregar uma pasta fictícia ao primeiro processo. Depois de renomear somente essa pasta de teste, o macOS sinalizou o bookmark antigo como obsoleto. O processo seguinte recuperou o acesso com o bookmark renovado.
 
 ## Executar o protótipo macOS
 

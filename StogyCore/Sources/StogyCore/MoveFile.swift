@@ -3,6 +3,7 @@ import Foundation
 enum MoveError: Error, Equatable {
     case invalidSource
     case invalidDestinationDirectory
+    case invalidDestinationName
     case destinationOccupied
     case approvalRequired
     case outsideAuthorizedDirectory

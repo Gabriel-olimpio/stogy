@@ -7,7 +7,13 @@ struct SandboxMoveApp: App {
     var body: some Scene {
         Window("Stogy · Prova de permissões", id: "sandbox-move") {
             if let path = Bundle.main.object(forInfoDictionaryKey: "StogyFixtureRoot") as? String {
-                SandboxMoveView(root: URL(fileURLWithPath: path, isDirectory: true))
+                let root = URL(fileURLWithPath: path, isDirectory: true)
+                if let value = Bundle.main.object(forInfoDictionaryKey: "StogyBookmarkID") as? String,
+                   let id = UUID(uuidString: value) {
+                    SandboxBookmarkProbe(root: root, id: id)
+                } else {
+                    SandboxMoveView(root: root)
+                }
             } else {
                 Text("Inicie a prova com bash PoC/SandboxMove/run.sh.")
                     .padding(24)

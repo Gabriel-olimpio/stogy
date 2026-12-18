@@ -2,6 +2,9 @@
 
 ## Em desenvolvimento · v0.2
 
+- Adicionado o armazenamento de bookmarks com escopo de segurança no StogyCore. Ao reabrir a pasta, o núcleo confere sua identidade e renova a permissão persistida quando o macOS sinaliza um bookmark obsoleto.
+- A PoC com App Sandbox guarda a autorização da pasta temporária em um processo e verifica o acesso restaurado em outro processo do mesmo app assinado.
+
 - Adicionado o envio aprovado de um arquivo ao Lixo pela API do macOS, com revalidação da origem e tentativa de restauração sem sobrescrita quando o envio falha.
 - Testes com arquivos fictícios cobrem cancelamento, substituição da origem, links simbólicos e recuperação usando uma pasta temporária como Lixo.
 

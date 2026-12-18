@@ -15,13 +15,7 @@ func prepareMove(from source: URL, into directory: URL, within authorizedDirecto
 
 /// Executes the exact move shown to the user after an explicit confirmation.
 func moveFile(_ plan: MovePlan, approved: Bool) throws -> URL {
-    guard approved else { throw MoveError.approvalRequired }
-
-    return try plan.transfer.withRevalidatedDirectories { handles in
-        let filename = plan.transfer.filename
-        try handles.publishExclusively(from: handles.source, named: filename, as: filename)
-        return plan.destination
-    }
+    try plan.transfer.renameAfterApproval(approved)
 }
 
 struct FileTransferPlan {
@@ -30,29 +24,42 @@ struct FileTransferPlan {
 
     private let paths: TransferPaths
     private let snapshot: TransferSnapshot
+    private let destinationFilename: String
 
     var filename: String { paths.filename }
 
-    init(from source: URL, into directory: URL, within authorizedDirectory: URL) throws {
+    init(from source: URL, into directory: URL, within authorizedDirectory: URL, newName: String? = nil) throws {
         let paths = try TransferPaths(source: source, destinationDirectory: directory, root: authorizedDirectory)
+        let name = newName ?? paths.filename
+        // Check bytes so a separator is rejected even inside a multi-scalar Swift Character.
+        guard !name.isEmpty, name != ".", name != "..",
+              !name.utf8.contains(UInt8(ascii: "/")), !name.utf8.contains(0) else {
+            throw MoveError.invalidDestinationName
+        }
+
         self.source = source
-        destination = directory.appendingPathComponent(paths.filename, isDirectory: false)
+        destination = directory.appendingPathComponent(name, isDirectory: false)
+        destinationFilename = name
         self.paths = paths
         snapshot = try paths.withDirectories { handles in
             let current = try handles.snapshot(of: paths.filename)
-            try handles.checkVacancy(of: paths.filename)
+            try handles.checkVacancy(of: name)
             return current
         }
     }
 
+    func renameAfterApproval(_ approved: Bool) throws -> URL {
+        guard approved else { throw MoveError.approvalRequired }
+
+        return try withRevalidatedDirectories { handles in
+            try handles.publishExclusively(from: handles.source, named: filename, as: destinationFilename)
+            return destination
+        }
+    }
+
     func withRevalidatedDirectories<Result>(_ body: (TransferDirectories) throws -> Result) throws -> Result {
-        try paths.withDirectories { handles in
-            let current = try handles.snapshot(of: filename)
-            guard current.root == snapshot.root else { throw MoveError.outsideAuthorizedDirectory }
-            guard current.sourceParent == snapshot.sourceParent,
-                  current.source == snapshot.source else { throw MoveError.sourceChanged }
-            guard current.destinationParent == snapshot.destinationParent else { throw MoveError.destinationChanged }
-            try handles.checkVacancy(of: filename)
+        try paths.withRevalidatedDirectories(matching: snapshot) { handles in
+            try handles.checkVacancy(of: destinationFilename)
             return try body(handles)
         }
     }
@@ -65,7 +72,7 @@ struct FileTransferPlan {
     }
 }
 
-fileprivate struct TransferPaths {
+struct TransferPaths {
     let root: URL
     let sourceParent: String
     let destinationParent: String
@@ -109,11 +116,30 @@ fileprivate struct TransferPaths {
         guard sourceFD >= 0 else { throw directoryError(errno, .invalidSource) }
         defer { close(sourceFD) }
 
+        // An in-place rename must use the same opened directory for both names.
+        if sourceParent.utf8.elementsEqual(destinationParent.utf8) {
+            return try body(TransferDirectories(root: rootFD, source: sourceFD, destination: sourceFD))
+        }
+
         let destinationFD = openat(rootFD, destinationParent, flags | O_RESOLVE_BENEATH)
         guard destinationFD >= 0 else { throw directoryError(errno, .invalidDestinationDirectory) }
         defer { close(destinationFD) }
 
         return try body(TransferDirectories(root: rootFD, source: sourceFD, destination: destinationFD))
+    }
+
+    func withRevalidatedDirectories<Result>(
+        matching snapshot: TransferSnapshot,
+        _ body: (TransferDirectories) throws -> Result
+    ) throws -> Result {
+        try withDirectories { handles in
+            let current = try handles.snapshot(of: filename)
+            guard current.root == snapshot.root else { throw MoveError.outsideAuthorizedDirectory }
+            guard current.sourceParent == snapshot.sourceParent,
+                  current.source == snapshot.source else { throw MoveError.sourceChanged }
+            guard current.destinationParent == snapshot.destinationParent else { throw MoveError.destinationChanged }
+            return try body(handles)
+        }
     }
 
     private func directoryError(_ code: Int32, _ invalid: MoveError) -> any Error {
@@ -129,20 +155,12 @@ struct TransferDirectories {
     let source: Int32
     let destination: Int32
 
-    fileprivate func snapshot(of filename: String) throws -> TransferSnapshot {
-        var info = stat()
-        guard fstatat(source, filename, &info, AT_SYMLINK_NOFOLLOW) == 0 else {
-            let code = errno
-            if code == ENOENT { throw MoveError.invalidSource }
-            throw posixError(code)
-        }
-        guard info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else { throw MoveError.invalidSource }
-
-        return try TransferSnapshot(
-            root: identity(of: root),
-            sourceParent: identity(of: source),
-            destinationParent: identity(of: destination),
-            source: FileVersion(info)
+    func snapshot(of filename: String) throws -> TransferSnapshot {
+        try TransferSnapshot(
+            root: FileIdentity.read(from: root),
+            sourceParent: FileIdentity.read(from: source),
+            destinationParent: FileIdentity.read(from: destination),
+            source: FileVersion.read(named: filename, in: source)
         )
     }
 
@@ -156,42 +174,63 @@ struct TransferDirectories {
     }
 
     func publishExclusively(from directory: Int32, named name: String, as filename: String) throws {
-        // Vacancy is enforced by the filesystem at the time of publication.
-        let flags = UInt32(RENAME_EXCL | RENAME_NOFOLLOW_ANY)
-        guard renameatx_np(directory, name, destination, filename, flags) == 0 else {
-            let code = errno
-            if code == EEXIST { throw MoveError.destinationOccupied }
-            throw posixError(code)
-        }
-    }
-
-    private func identity(of descriptor: Int32) throws -> FileIdentity {
-        var info = stat()
-        guard fstat(descriptor, &info) == 0 else { throw posixError(errno) }
-        return FileIdentity(info)
+        try renameExclusively(from: directory, named: name, into: destination, as: filename)
     }
 }
 
-fileprivate struct TransferSnapshot {
+func renameExclusively(from directory: Int32, named name: String, into destination: Int32, as filename: String) throws {
+    // Vacancy is enforced by the filesystem at the time of publication.
+    let flags = UInt32(RENAME_EXCL | RENAME_NOFOLLOW_ANY)
+    guard renameatx_np(directory, name, destination, filename, flags) == 0 else {
+        let code = errno
+        if code == EEXIST { throw MoveError.destinationOccupied }
+        throw posixError(code)
+    }
+}
+
+struct TransferSnapshot {
     let root: FileIdentity
     let sourceParent: FileIdentity
     let destinationParent: FileIdentity
     let source: FileVersion
 }
 
-fileprivate struct FileVersion: Equatable {
+struct FileVersion: Equatable {
     let identity: FileIdentity
     let changeSeconds: Int
     let changeNanoseconds: Int
+    private let size: off_t
+    private let modifiedSeconds: Int
+    private let modifiedNanoseconds: Int
 
     init(_ info: stat) {
         identity = FileIdentity(info)
         changeSeconds = info.st_ctimespec.tv_sec
         changeNanoseconds = info.st_ctimespec.tv_nsec
+        size = info.st_size
+        modifiedSeconds = info.st_mtimespec.tv_sec
+        modifiedNanoseconds = info.st_mtimespec.tv_nsec
+    }
+
+    static func read(named filename: String, in directory: Int32) throws -> FileVersion {
+        var info = stat()
+        guard fstatat(directory, filename, &info, AT_SYMLINK_NOFOLLOW) == 0 else {
+            let code = errno
+            if code == ENOENT { throw MoveError.invalidSource }
+            throw posixError(code)
+        }
+        guard info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else { throw MoveError.invalidSource }
+        return FileVersion(info)
+    }
+
+    // Renaming can change ctime, so compare the inode, size and mtime after staging.
+    func matchesAfterRename(_ original: FileVersion) -> Bool {
+        identity == original.identity && size == original.size
+            && modifiedSeconds == original.modifiedSeconds && modifiedNanoseconds == original.modifiedNanoseconds
     }
 }
 
-fileprivate struct FileIdentity: Equatable {
+struct FileIdentity: Equatable {
     let device: dev_t
     let inode: ino_t
     let birthSeconds: Int
@@ -202,6 +241,12 @@ fileprivate struct FileIdentity: Equatable {
         inode = info.st_ino
         birthSeconds = info.st_birthtimespec.tv_sec
         birthNanoseconds = info.st_birthtimespec.tv_nsec
+    }
+
+    static func read(from descriptor: Int32) throws -> FileIdentity {
+        var info = stat()
+        guard fstat(descriptor, &info) == 0 else { throw posixError(errno) }
+        return FileIdentity(info)
     }
 }
 
