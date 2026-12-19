@@ -81,12 +81,14 @@ private struct OperationHistoryRow: View {
                 } else if entry.action == .trash {
                     location("Destino", path: "Lixo")
                 }
-                if entry.canUndo {
-                    Button(entry.action == .copy ? "Desfazer cópia" : "Desfazer movimentação", action: reviewUndo)
-                } else if entry.undoneAt == nil, entry.action == .move || entry.action == .copy {
-                    Text("Desfazer indisponível para esta operação.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                if let title = entry.action?.undoTitle, entry.undoneAt == nil {
+                    if entry.canUndo {
+                        Button(title, action: reviewUndo)
+                    } else {
+                        Text("Desfazer indisponível para esta operação.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             .padding(.vertical, 6)
@@ -113,7 +115,7 @@ private struct OperationHistoryRow: View {
     }
 
     private var resultTitle: String {
-        if entry.undoneAt != nil { return entry.action == .copy ? "Cópia desfeita" : "Movimentação desfeita" }
+        if entry.undoneAt != nil { return entry.action?.undoneTitle ?? "Operação desfeita" }
         return entry.action?.resultTitle ?? "Operação concluída"
     }
 

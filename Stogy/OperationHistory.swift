@@ -11,10 +11,12 @@ final class OperationHistoryEntry {
     var destinationPath: String?
     var moveUndoData: Data?
     var copyUndoData: Data?
+    var renameUndoData: Data?
     var undoneAt: Date?
 
     init(
-        action: FileCommand.Action, source: URL, destination: URL?, moveUndoData: Data? = nil, copyUndoData: Data? = nil
+        action: FileCommand.Action, source: URL, destination: URL?,
+        moveUndoData: Data? = nil, copyUndoData: Data? = nil, renameUndoData: Data? = nil
     ) {
         completedAt = .now
         actionKey = action.rawValue
@@ -22,12 +24,18 @@ final class OperationHistoryEntry {
         destinationPath = destination?.path
         self.moveUndoData = moveUndoData
         self.copyUndoData = copyUndoData
+        self.renameUndoData = renameUndoData
     }
 
     var action: FileCommand.Action? { FileCommand.Action(rawValue: actionKey) }
     var canUndo: Bool {
         guard undoneAt == nil else { return false }
-        return (action == .move && moveUndoData != nil) || (action == .copy && copyUndoData != nil)
+        switch action {
+        case .move: return moveUndoData != nil
+        case .copy: return copyUndoData != nil
+        case .rename: return renameUndoData != nil
+        case .trash, nil: return false
+        }
     }
 }
 
@@ -44,11 +52,13 @@ struct HistoryCopyUndo: Codable, Sendable {
 enum HistoryUndoReceipt: Sendable {
     case move(HistoryMoveUndo)
     case copy(HistoryCopyUndo)
+    case rename(MoveReceipt)
 
-    var baseID: UUID {
+    var baseID: UUID? {
         switch self {
         case .move(let stored): stored.baseID
         case .copy(let stored): stored.baseID
+        case .rename: nil
         }
     }
 }
@@ -57,11 +67,12 @@ struct HistoryUndoPreview {
     enum Operation: Sendable {
         case move(MovePlan)
         case copy(UndoCopyPlan)
+        case rename(RenamePlan)
     }
 
     let operation: Operation
     fileprivate let entryID: PersistentIdentifier
-    fileprivate let baseID: UUID
+    fileprivate let baseID: UUID?
 }
 
 @MainActor
@@ -110,14 +121,15 @@ final class OperationHistory: ObservableObject {
     ) {
         do {
             let encoder = JSONEncoder()
-            let (moveData, copyData): (Data?, Data?) = switch undoReceipt {
-            case .move(let stored): (try encoder.encode(stored), nil)
-            case .copy(let stored): (nil, try encoder.encode(stored))
-            case nil: (nil, nil)
+            let (moveData, copyData, renameData): (Data?, Data?, Data?) = switch undoReceipt {
+            case .move(let stored): (try encoder.encode(stored), nil, nil)
+            case .copy(let stored): (nil, try encoder.encode(stored), nil)
+            case .rename(let stored): (nil, nil, try encoder.encode(stored))
+            case nil: (nil, nil, nil)
             }
             let context = try open().mainContext
             let entry = OperationHistoryEntry(action: action, source: source, destination: destination,
-                                              moveUndoData: moveData, copyUndoData: copyData)
+                                              moveUndoData: moveData, copyUndoData: copyData, renameUndoData: renameData)
             context.insert(entry)
             do {
                 try context.save()
@@ -139,15 +151,16 @@ final class OperationHistory: ObservableObject {
             stored = .move(try decoder.decode(HistoryMoveUndo.self, from: data))
         } else if entry.action == .copy, let data = entry.copyUndoData {
             stored = .copy(try decoder.decode(HistoryCopyUndo.self, from: data))
+        } else if entry.action == .rename, let data = entry.renameUndoData {
+            stored = .rename(try decoder.decode(MoveReceipt.self, from: data))
         } else {
             throw MoveError.invalidSource
         }
         let entryID = entry.persistentModelID
-        let base = try authorizedBase(stored.baseID)
+        let base = try stored.baseID.map(authorizedBase)
         let downloadsDirectory = self.downloadsDirectory
-        let operation = try await Task.detached(priority: .userInitiated) {
-            try base.withAccess { authorizedRoot -> HistoryUndoPreview.Operation in
-                let downloads = try Download.directory(downloadsDirectory)
+        let operation = try await Task.detached(priority: .userInitiated) { () throws -> HistoryUndoPreview.Operation in
+            try Self.withUndoAccess(base, downloadsDirectory: downloadsDirectory) { downloads, authorizedRoot in
                 switch stored {
                 case .move(let move):
                     return .move(try prepareUndoMove(move.receipt, withinSource: authorizedRoot,
@@ -155,6 +168,8 @@ final class OperationHistory: ObservableObject {
                 case .copy(let copy):
                     return .copy(try prepareUndoCopy(copy.receipt, withinOriginal: downloads,
                                                      withinCopy: authorizedRoot))
+                case .rename(let receipt):
+                    return .rename(try prepareUndoRename(receipt, within: downloads))
                 }
             }
         }.value
@@ -168,13 +183,12 @@ final class OperationHistory: ObservableObject {
         let context = try open().mainContext
         undoInProgress = true
         defer { undoInProgress = false }
-        let base = try authorizedBase(preview.baseID)
+        let base = try preview.baseID.map(authorizedBase)
         let downloadsDirectory = self.downloadsDirectory
         let operation = preview.operation
         let sendToTrash = self.sendToTrash
         try await Task.detached(priority: .userInitiated) {
-            try base.withAccess { authorizedRoot in
-                let downloads = try Download.directory(downloadsDirectory)
+            try Self.withUndoAccess(base, downloadsDirectory: downloadsDirectory) { downloads, authorizedRoot in
                 switch operation {
                 case .move(let move):
                     _ = try undoMove(move, approved: approved, withinSource: authorizedRoot,
@@ -182,6 +196,8 @@ final class OperationHistory: ObservableObject {
                 case .copy(let copy):
                     _ = try undoCopy(copy, approved: approved, withinOriginal: downloads,
                                      withinCopy: authorizedRoot, sendToTrash: sendToTrash)
+                case .rename(let rename):
+                    _ = try undoRename(rename, approved: approved, within: downloads)
                 }
             }
         }.value
@@ -191,6 +207,15 @@ final class OperationHistory: ObservableObject {
         } catch {
             hasUnrecordedOperations = true
         }
+    }
+
+    private nonisolated static func withUndoAccess<Result>(
+        _ base: FolderBase?, downloadsDirectory: URL?, _ work: (URL, URL) throws -> Result
+    ) throws -> Result {
+        let downloads = try Download.directory(downloadsDirectory)
+        // Renames run entirely inside Downloads and have no destination bookmark.
+        guard let base else { return try work(downloads, downloads) }
+        return try base.withAccess { try work(downloads, $0) }
     }
 
     private func authorizedBase(_ id: UUID) throws -> FolderBase {

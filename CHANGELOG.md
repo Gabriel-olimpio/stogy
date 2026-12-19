@@ -2,6 +2,8 @@
 
 ## Em desenvolvimento · v0.6
 
+- Adicionado o desfazer de renomeações pelo histórico. A prévia mostra o nome atual e o original. A confirmação revalida o arquivo e restaura o nome sem sobrescrever.
+
 - Adicionado o desfazer de cópias pelo histórico. A prévia distingue a cópia e o original, e a confirmação destrutiva envia somente a cópia revalidada ao Lixo.
 
 - Adicionado o desfazer de movimentações pelo histórico, com prévia, confirmação e revalidação da identidade e das autorizações. A devolução recusa nomes ocupados.

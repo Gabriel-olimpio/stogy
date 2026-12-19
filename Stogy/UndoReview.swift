@@ -25,15 +25,18 @@ struct UndoReview: View {
                     switch preview.operation {
                     case .move(let move):
                         TransferPreviewView(action: .move, source: move.source, destination: move.destination,
-                                            title: "Desfazer movimentação")
+                                            title: entry.action?.undoTitle)
                     case .copy(let copy):
                         TransferPreviewView(action: .trash, source: copy.copy, destination: nil,
-                                            title: "Desfazer cópia", preservedOriginal: copy.original)
+                                            title: entry.action?.undoTitle, preservedOriginal: copy.original)
+                    case .rename(let rename):
+                        TransferPreviewView(action: .rename, source: rename.source, destination: rename.destination,
+                                            title: entry.action?.undoTitle, restoresOriginalName: true)
                     }
                 case .executing:
-                    LauncherStatus(title: isCopy ? "Enviando cópia ao Lixo…" : "Devolvendo arquivo…", symbol: "arrow.uturn.backward", busy: true)
+                    LauncherStatus(title: progressTitle, symbol: "arrow.uturn.backward", busy: true)
                 case .completed:
-                    LauncherStatus(title: isCopy ? "Cópia desfeita" : "Movimentação desfeita", symbol: "checkmark", tone: .success)
+                    LauncherStatus(title: entry.action?.undoneTitle ?? "Operação desfeita", symbol: "checkmark", tone: .success)
                 case .failed(let message):
                     LauncherStatus(title: "Não foi possível desfazer a operação", detail: message,
                                    symbol: "exclamationmark.triangle", tone: .warning)
@@ -48,8 +51,7 @@ struct UndoReview: View {
                 case .ready(let preview):
                     Button("Cancelar") { dismiss() }
                         .keyboardShortcut(.cancelAction)
-                    Button(isCopy ? "Enviar cópia ao Lixo" : "Devolver arquivo",
-                           role: isCopy ? .destructive : nil) { confirm(preview) }
+                    Button(confirmationTitle, role: isCopy ? .destructive : nil) { confirm(preview) }
                         .buttonStyle(LauncherButtonStyle(kind: isCopy ? .destructive : .primary))
                 case .preparing:
                     Button("Cancelar") { dismiss() }
@@ -77,6 +79,22 @@ struct UndoReview: View {
 
     private var isCopy: Bool { entry.action == .copy }
 
+    private var confirmationTitle: String {
+        switch entry.action {
+        case .copy: "Enviar cópia ao Lixo"
+        case .rename: "Restaurar nome original"
+        default: "Devolver arquivo"
+        }
+    }
+
+    private var progressTitle: String {
+        switch entry.action {
+        case .copy: "Enviando cópia ao Lixo…"
+        case .rename: "Restaurando nome original…"
+        default: "Devolvendo arquivo…"
+        }
+    }
+
     private var isExecuting: Bool {
         if case .executing = phase { return true }
         return false
@@ -100,8 +118,11 @@ struct UndoReview: View {
         case MoveError.destinationOccupied:
             "Já existe um item com esse nome na pasta original."
         case MoveError.invalidSource, MoveError.sourceChanged:
-            isCopy ? "O original, a cópia ou a pasta que os contém mudou desde a operação."
-                : "O arquivo movido ou a pasta que o contém mudou desde a operação."
+            switch entry.action {
+            case .copy: "O original, a cópia ou a pasta que os contém mudou desde a operação."
+            case .rename: "O arquivo renomeado ou a pasta que o contém mudou desde a operação."
+            default: "O arquivo movido ou a pasta que o contém mudou desde a operação."
+            }
         case MoveError.destinationChanged, MoveError.invalidDestinationDirectory:
             isCopy ? "A pasta da cópia mudou ou está indisponível."
                 : "A pasta original mudou ou está indisponível."
@@ -110,7 +131,28 @@ struct UndoReview: View {
         case let error as TrashError:
             error.localizedDescription
         default:
-            "Confira se as pastas continuam disponíveis e autorizadas em Configurar pastas."
+            entry.action == .rename ? "Confira se Downloads está disponível e se o Stogy tem acesso à pasta."
+                : "Confira se as pastas continuam disponíveis e autorizadas em Configurar pastas."
+        }
+    }
+}
+
+extension FileCommand.Action {
+    var undoTitle: String? {
+        switch self {
+        case .move: "Desfazer movimentação"
+        case .copy: "Desfazer cópia"
+        case .rename: "Desfazer renomeação"
+        case .trash: nil
+        }
+    }
+
+    var undoneTitle: String? {
+        switch self {
+        case .move: "Movimentação desfeita"
+        case .copy: "Cópia desfeita"
+        case .rename: "Renomeação desfeita"
+        case .trash: nil
         }
     }
 }

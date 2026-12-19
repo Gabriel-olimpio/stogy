@@ -7,6 +7,7 @@ struct TransferPreviewView: View {
     let destination: URL?
     var title: String? = nil
     var preservedOriginal: URL? = nil
+    var restoresOriginalName = false
 
     var body: some View {
         ScrollView {
@@ -25,7 +26,7 @@ struct TransferPreviewView: View {
                             .foregroundStyle(.secondary)
                             .padding(.top, 34)
                             .accessibilityHidden(true)
-                        location("Novo nome", title: destination.lastPathComponent, icon: "pencil")
+                        location(restoresOriginalName ? "Nome original" : "Novo nome", title: destination.lastPathComponent, icon: "pencil")
                     }
                     let folder = source.deletingLastPathComponent()
                     location("Pasta", title: folder.lastPathComponent, icon: "folder.fill", detail: folder.path)

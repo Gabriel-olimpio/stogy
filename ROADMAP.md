@@ -57,5 +57,7 @@ O Stogy é um organizador de arquivos local-first para macOS. Cada versão abaix
 - Com arquivos fictícios, foram verificados o bloqueio antes da confirmação, a troca do arquivo ou da pasta original, o nome ocupado após a prévia e o acesso revogado. A prova com App Sandbox devolveu o arquivo em outro processo usando o bookmark salvo. Um banco da versão anterior abriu com o registro intacto.
 - Uma cópia com recibo pode ser desfeita no histórico. A prévia mostra a cópia a enviar ao Lixo e o original preservado. Após confirmação explícita, o Stogy revalida os arquivos, as pastas e as autorizações antes de enviar somente a cópia ao Lixo.
 - Os testes com arquivos fictícios cobriram cópia substituída, original ausente e restauração da cópia quando o envio falha. A prova com App Sandbox enviou somente a cópia ao Lixo simulado. Um banco anterior abriu com o registro da cópia disponível para consulta.
+- Uma renomeação com recibo pode ser desfeita no histórico. A prévia mostra o nome atual e o original. Confirme para restaurar o nome na mesma pasta. O Stogy revalida a identidade do arquivo e recusa nomes ocupados.
+- Os testes com arquivos fictícios cobriram falta de aprovação, substituição do arquivo e colisão antes ou depois da prévia. A prova com App Sandbox preservou o item que ocupava o nome original e restaurou o nome após nova prévia. Um banco anterior abriu com a renomeação disponível para consulta.
 
 O [plano anterior](tasks/plan.md) e seu [checklist](tasks/todo.md) registram o protótipo macOS preservado no repositório.

@@ -135,6 +135,12 @@ Expanda uma cópia no **Histórico…** e clique em **Desfazer cópia**. Confira
 
 A opção aparece nas novas cópias que guardaram os dados de revalidação. Se o original ou a cópia tiver mudado, o Stogy bloqueia o envio.
 
+### Desfazer uma renomeação
+
+Expanda uma renomeação no **Histórico…** e clique em **Desfazer renomeação**. Confira o **Nome atual**, o **Nome original** e a pasta na prévia. Clique em **Restaurar nome original** para confirmar. O Stogy revalida o arquivo e preserva qualquer item que já esteja usando o nome original.
+
+A opção aparece nas renomeações registradas com dados de revalidação. As anteriores podem ser consultadas no histórico.
+
 ## Build e testes do launcher
 
 Execute na raiz do projeto. Os testes usam arquivos temporários. O teste do painel também usa uma sessão gráfica do macOS.

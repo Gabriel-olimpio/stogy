@@ -36,19 +36,20 @@ final class FolderPicker: ObservableObject {
         ) throws -> (destination: URL?, undoReceipt: HistoryUndoReceipt?) {
             switch self {
             case .move(let plan, let baseID):
-                try withDestinationScope(in: bases, id: baseID) {
+                return try withDestinationScope(in: bases, id: baseID) {
                     let result = try moveFileRecordingReceipt(plan, approved: true, withinDestination: $0)
                     return (result.destination, result.receipt.map { .move(HistoryMoveUndo(receipt: $0, baseID: baseID)) })
                 }
             case .copy(let plan, let baseID):
-                try withDestinationScope(in: bases, id: baseID) {
+                return try withDestinationScope(in: bases, id: baseID) {
                     let result = try copyFileRecordingReceipt(plan, approved: true, withinDestination: $0)
                     return (result.destination, result.receipt.map { .copy(HistoryCopyUndo(receipt: $0, baseID: baseID)) })
                 }
             case .rename(let plan):
-                (try renameFile(plan, approved: true), nil)
+                let result = try renameFileRecordingReceipt(plan, approved: true)
+                return (result.destination, result.receipt.map(HistoryUndoReceipt.rename))
             case .trash(let plan):
-                (try sendToTrash(plan, true), nil)
+                return (try sendToTrash(plan, true), nil)
             }
         }
 

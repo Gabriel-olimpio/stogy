@@ -33,7 +33,7 @@ public func moveFile(_ plan: MovePlan, approved: Bool, withinDestination authori
     return try moveFile(plan, approved: approved)
 }
 
-/// Identifies a completed move, including the state of the file after publication.
+/// Identifies a completed move or rename, including the state of the file after publication.
 public struct MoveReceipt: Codable, Sendable {
     public let source: URL
     public let destination: URL

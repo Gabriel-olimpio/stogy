@@ -91,7 +91,7 @@ struct OperationHistorySmoke {
             precondition(records.count == index + 1)
             let latest = records[0]
             precondition(latest.action == action && latest.sourcePath == source.path && latest.destinationPath == target.path)
-            precondition(latest.canUndo == (action == .move || action == .copy))
+            precondition(latest.canUndo == (action != .trash))
             try check(Data(contentsOf: target) == contents)
             precondition(files.fileExists(atPath: source.path) == (action == .copy))
             picker.cancelReview()
@@ -155,11 +155,39 @@ struct OperationHistorySmoke {
         precondition(!files.fileExists(atPath: duplicate.path) && copied.undoneAt != nil && !copied.canUndo)
         try check(Data(contentsOf: original) == contents)
         try check(Data(contentsOf: simulatedTrash.appending(path: "copiar.txt")) == contents)
+        let renamed = persisted[1]
+        let originalName = downloads.appending(path: "renomear.txt")
+        let currentName = downloads.appending(path: "renomeado.txt")
+        let renamePreview = try await reopenedHistory.prepareUndo(for: renamed)
+        guard case .rename(let reverseRename) = renamePreview.operation else {
+            preconditionFailure("Prévia de renomeação esperada.")
+        }
+        precondition(reverseRename.source.path == currentName.path && reverseRename.destination.path == originalName.path)
+        do {
+            try await reopenedHistory.undo(renamePreview, for: renamed, approved: false)
+            preconditionFailure("Desfazer renomeação executou sem confirmação.")
+        } catch MoveError.approvalRequired {
+        }
+        try otherContents.write(to: originalName, options: .withoutOverwriting)
+        do {
+            try await reopenedHistory.undo(renamePreview, for: renamed, approved: true)
+            preconditionFailure("Desfazer renomeação sobrescreveu o nome original.")
+        } catch MoveError.destinationOccupied {
+        }
+        precondition(renamed.canUndo && renamed.undoneAt == nil)
+        try check(Data(contentsOf: originalName) == otherContents)
+        try check(Data(contentsOf: currentName) == contents)
+        try files.removeItem(at: originalName)
+        let renewedPreview = try await reopenedHistory.prepareUndo(for: renamed)
+        try await reopenedHistory.undo(renewedPreview, for: renamed, approved: true)
+        try check(Data(contentsOf: originalName) == contents)
+        precondition(!files.fileExists(atPath: currentName.path) && renamed.undoneAt != nil && !renamed.canUndo)
         let reloaded = try OperationHistory(fileURL: storeURL).open()
         let finalEntries = try reloaded.mainContext.fetch(FetchDescriptor<OperationHistoryEntry>())
         precondition(finalEntries.count == cases.count && finalEntries.first { $0.action == .move }?.undoneAt != nil)
         precondition(finalEntries.first { $0.action == .copy }?.undoneAt != nil)
-        print("Histórico local: quatro ações, ordem, persistência, cancelamento, colisão, falha de gravação e desfazer movimentação e cópia após reabertura, com Lixo simulado.")
+        precondition(finalEntries.first { $0.action == .rename }?.undoneAt != nil)
+        print("Histórico local: quatro ações, ordem, persistência, cancelamento, colisão, falha de gravação e desfazer movimentação, cópia e renomeação após reabertura, com Lixo simulado.")
     }
 
     static func check(_ condition: Bool, file: StaticString = #fileID, line: UInt = #line) {
