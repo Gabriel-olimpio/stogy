@@ -33,17 +33,18 @@ final class FolderPicker: ObservableObject {
 
         func execute(
             using bases: [FolderBase], sendToTrash: (TrashPlan, Bool) throws -> URL?
-        ) throws -> (destination: URL?, moveUndo: HistoryMoveUndo?) {
+        ) throws -> (destination: URL?, undoReceipt: HistoryUndoReceipt?) {
             switch self {
             case .move(let plan, let baseID):
                 try withDestinationScope(in: bases, id: baseID) {
                     let result = try moveFileRecordingReceipt(plan, approved: true, withinDestination: $0)
-                    return (result.destination, result.receipt.map { HistoryMoveUndo(receipt: $0, baseID: baseID) })
+                    return (result.destination, result.receipt.map { .move(HistoryMoveUndo(receipt: $0, baseID: baseID)) })
                 }
             case .copy(let plan, let baseID):
-                (try withDestinationScope(in: bases, id: baseID) {
-                    try copyFile(plan, approved: true, withinDestination: $0)
-                }, nil)
+                try withDestinationScope(in: bases, id: baseID) {
+                    let result = try copyFileRecordingReceipt(plan, approved: true, withinDestination: $0)
+                    return (result.destination, result.receipt.map { .copy(HistoryCopyUndo(receipt: $0, baseID: baseID)) })
+                }
             case .rename(let plan):
                 (try renameFile(plan, approved: true), nil)
             case .trash(let plan):
@@ -243,7 +244,7 @@ final class FolderPicker: ObservableObject {
             switch result {
             case .success(let completed):
                 self.history?.record(action: plan.action, source: plan.paths.source,
-                                     destination: completed.destination, moveUndo: completed.moveUndo)
+                                     destination: completed.destination, undoReceipt: completed.undoReceipt)
                 self.transferReview = .completed(completed.destination, plan.action)
             case .failure(let error):
                 self.transferReview = .failed(Self.transferMessage(for: error, action: plan.action, fallback: "Não foi possível concluir a operação."))

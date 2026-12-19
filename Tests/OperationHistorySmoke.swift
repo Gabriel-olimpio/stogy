@@ -31,15 +31,15 @@ struct OperationHistorySmoke {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let bookmarks = FolderBookmarkStore(directory: root.appending(path: "Bookmarks"))
-        let history = OperationHistory(fileURL: storeURL, bookmarks: bookmarks, defaults: defaults,
-                                       downloadsDirectory: downloads)
-        let picker = FolderPicker(defaults: defaults, bookmarks: bookmarks, history: history,
-                                  sendToTrash: { plan, approved in
+        let simulateTrash: @Sendable (TrashPlan, Bool) throws -> URL? = { plan, approved in
             precondition(approved)
             let target = simulatedTrash.appending(path: plan.source.lastPathComponent)
             try FileManager.default.moveItem(at: plan.source, to: target)
             return target
-        })
+        }
+        let history = OperationHistory(fileURL: storeURL, bookmarks: bookmarks, defaults: defaults,
+                                       downloadsDirectory: downloads, sendToTrash: simulateTrash)
+        let picker = FolderPicker(defaults: defaults, bookmarks: bookmarks, history: history, sendToTrash: simulateTrash)
         picker.register(destination, replacing: nil)
         precondition(picker.settingsError == nil)
         await wait(picker, "destino cadastrado") { !picker.loading }
@@ -91,14 +91,14 @@ struct OperationHistorySmoke {
             precondition(records.count == index + 1)
             let latest = records[0]
             precondition(latest.action == action && latest.sourcePath == source.path && latest.destinationPath == target.path)
-            precondition(latest.canUndoMove == (action == .move))
+            precondition(latest.canUndo == (action == .move || action == .copy))
             try check(Data(contentsOf: target) == contents)
             precondition(files.fileExists(atPath: source.path) == (action == .copy))
             picker.cancelReview()
         }
 
         let reopenedHistory = OperationHistory(fileURL: storeURL, bookmarks: bookmarks, defaults: defaults,
-                                               downloadsDirectory: downloads)
+                                               downloadsDirectory: downloads, sendToTrash: simulateTrash)
         let reopened = try reopenedHistory.open()
         let persisted = try reopened.mainContext.fetch(
             FetchDescriptor(sortBy: [SortDescriptor(\OperationHistoryEntry.completedAt, order: .reverse)])
@@ -113,7 +113,8 @@ struct OperationHistorySmoke {
         let source = destination.appending(path: "mover.txt")
         let target = downloads.appending(path: "mover.txt")
         let preview = try await reopenedHistory.prepareUndo(for: moved)
-        precondition(preview.move.source == source && preview.move.destination == target)
+        guard case .move(let reverse) = preview.operation else { preconditionFailure("Prévia de movimento esperada.") }
+        precondition(reverse.source == source && reverse.destination == target)
         do {
             try await reopenedHistory.undo(preview, for: moved, approved: false)
             preconditionFailure("Desfazer executou sem confirmação.")
@@ -127,21 +128,38 @@ struct OperationHistorySmoke {
             preconditionFailure("Desfazer executou com o acesso revogado.")
         } catch let error as CocoaError where error.code == .fileWriteNoPermission {
         }
-        precondition(moved.canUndoMove && !files.fileExists(atPath: target.path))
+        precondition(moved.canUndo && !files.fileExists(atPath: target.path))
         try bookmarks.save(destination, as: baseID)
         try await reopenedHistory.undo(preview, for: moved, approved: true)
         try check(Data(contentsOf: target) == contents)
         precondition(!files.fileExists(atPath: source.path) && moved.undoneAt != nil)
-        precondition(!moved.canUndoMove)
+        precondition(!moved.canUndo)
         do {
             try await reopenedHistory.undo(preview, for: moved, approved: true)
             preconditionFailure("A movimentação foi desfeita duas vezes.")
         } catch MoveError.approvalRequired {
         }
+        let copied = persisted[2]
+        let original = downloads.appending(path: "copiar.txt")
+        let duplicate = destination.appending(path: "copiar.txt")
+        let copyPreview = try await reopenedHistory.prepareUndo(for: copied)
+        guard case .copy(let reverseCopy) = copyPreview.operation else { preconditionFailure("Prévia de cópia esperada.") }
+        precondition(reverseCopy.original.path == original.path && reverseCopy.copy.path == duplicate.path)
+        do {
+            try await reopenedHistory.undo(copyPreview, for: copied, approved: false)
+            preconditionFailure("Desfazer cópia executou sem confirmação.")
+        } catch MoveError.approvalRequired {
+        }
+        precondition(files.fileExists(atPath: original.path) && files.fileExists(atPath: duplicate.path))
+        try await reopenedHistory.undo(copyPreview, for: copied, approved: true)
+        precondition(!files.fileExists(atPath: duplicate.path) && copied.undoneAt != nil && !copied.canUndo)
+        try check(Data(contentsOf: original) == contents)
+        try check(Data(contentsOf: simulatedTrash.appending(path: "copiar.txt")) == contents)
         let reloaded = try OperationHistory(fileURL: storeURL).open()
         let finalEntries = try reloaded.mainContext.fetch(FetchDescriptor<OperationHistoryEntry>())
         precondition(finalEntries.count == cases.count && finalEntries.first { $0.action == .move }?.undoneAt != nil)
-        print("Histórico local: quatro ações, ordem, persistência, cancelamento, colisão, falha de gravação e desfazer aprovado após reabertura.")
+        precondition(finalEntries.first { $0.action == .copy }?.undoneAt != nil)
+        print("Histórico local: quatro ações, ordem, persistência, cancelamento, colisão, falha de gravação e desfazer movimentação e cópia após reabertura, com Lixo simulado.")
     }
 
     static func check(_ condition: Bool, file: StaticString = #fileID, line: UInt = #line) {

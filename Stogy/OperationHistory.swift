@@ -10,18 +10,25 @@ final class OperationHistoryEntry {
     var sourcePath: String
     var destinationPath: String?
     var moveUndoData: Data?
+    var copyUndoData: Data?
     var undoneAt: Date?
 
-    init(action: FileCommand.Action, source: URL, destination: URL?, moveUndoData: Data? = nil) {
+    init(
+        action: FileCommand.Action, source: URL, destination: URL?, moveUndoData: Data? = nil, copyUndoData: Data? = nil
+    ) {
         completedAt = .now
         actionKey = action.rawValue
         sourcePath = source.path
         destinationPath = destination?.path
         self.moveUndoData = moveUndoData
+        self.copyUndoData = copyUndoData
     }
 
     var action: FileCommand.Action? { FileCommand.Action(rawValue: actionKey) }
-    var canUndoMove: Bool { action == .move && undoneAt == nil && moveUndoData != nil }
+    var canUndo: Bool {
+        guard undoneAt == nil else { return false }
+        return (action == .move && moveUndoData != nil) || (action == .copy && copyUndoData != nil)
+    }
 }
 
 struct HistoryMoveUndo: Codable, Sendable {
@@ -29,8 +36,30 @@ struct HistoryMoveUndo: Codable, Sendable {
     let baseID: UUID
 }
 
+struct HistoryCopyUndo: Codable, Sendable {
+    let receipt: CopyReceipt
+    let baseID: UUID
+}
+
+enum HistoryUndoReceipt: Sendable {
+    case move(HistoryMoveUndo)
+    case copy(HistoryCopyUndo)
+
+    var baseID: UUID {
+        switch self {
+        case .move(let stored): stored.baseID
+        case .copy(let stored): stored.baseID
+        }
+    }
+}
+
 struct HistoryUndoPreview {
-    let move: MovePlan
+    enum Operation: Sendable {
+        case move(MovePlan)
+        case copy(UndoCopyPlan)
+    }
+
+    let operation: Operation
     fileprivate let entryID: PersistentIdentifier
     fileprivate let baseID: UUID
 }
@@ -49,15 +78,18 @@ final class OperationHistory: ObservableObject {
     private let defaults: UserDefaults
     private let downloadsDirectory: URL?
     private var undoInProgress = false
+    private let sendToTrash: @Sendable (TrashPlan, Bool) throws -> URL?
 
     init(
         fileURL: URL, bookmarks: FolderBookmarkStore = .stogy, defaults: UserDefaults = .standard,
-        downloadsDirectory: URL? = nil
+        downloadsDirectory: URL? = nil,
+        sendToTrash: @escaping @Sendable (TrashPlan, Bool) throws -> URL? = StogyCore.trashFile
     ) {
         self.fileURL = fileURL
         self.bookmarks = bookmarks
         self.defaults = defaults
         self.downloadsDirectory = downloadsDirectory
+        self.sendToTrash = sendToTrash
     }
 
     func open() throws -> ModelContainer {
@@ -74,12 +106,18 @@ final class OperationHistory: ObservableObject {
     }
 
     func record(
-        action: FileCommand.Action, source: URL, destination: URL?, moveUndo: HistoryMoveUndo? = nil
+        action: FileCommand.Action, source: URL, destination: URL?, undoReceipt: HistoryUndoReceipt? = nil
     ) {
         do {
-            let data = try moveUndo.map { try JSONEncoder().encode($0) }
+            let encoder = JSONEncoder()
+            let (moveData, copyData): (Data?, Data?) = switch undoReceipt {
+            case .move(let stored): (try encoder.encode(stored), nil)
+            case .copy(let stored): (nil, try encoder.encode(stored))
+            case nil: (nil, nil)
+            }
             let context = try open().mainContext
-            let entry = OperationHistoryEntry(action: action, source: source, destination: destination, moveUndoData: data)
+            let entry = OperationHistoryEntry(action: action, source: source, destination: destination,
+                                              moveUndoData: moveData, copyUndoData: copyData)
             context.insert(entry)
             do {
                 try context.save()
@@ -94,22 +132,37 @@ final class OperationHistory: ObservableObject {
     }
 
     func prepareUndo(for entry: OperationHistoryEntry) async throws -> HistoryUndoPreview {
-        guard entry.canUndoMove, let data = entry.moveUndoData else { throw MoveError.invalidSource }
-        let stored = try JSONDecoder().decode(HistoryMoveUndo.self, from: data)
+        guard entry.canUndo else { throw MoveError.invalidSource }
+        let decoder = JSONDecoder()
+        let stored: HistoryUndoReceipt
+        if entry.action == .move, let data = entry.moveUndoData {
+            stored = .move(try decoder.decode(HistoryMoveUndo.self, from: data))
+        } else if entry.action == .copy, let data = entry.copyUndoData {
+            stored = .copy(try decoder.decode(HistoryCopyUndo.self, from: data))
+        } else {
+            throw MoveError.invalidSource
+        }
         let entryID = entry.persistentModelID
         let base = try authorizedBase(stored.baseID)
         let downloadsDirectory = self.downloadsDirectory
-        let move = try await Task.detached(priority: .userInitiated) {
-            try base.withAccess { sourceRoot in
-                try prepareUndoMove(stored.receipt, withinSource: sourceRoot,
-                                    withinDestination: Download.directory(downloadsDirectory))
+        let operation = try await Task.detached(priority: .userInitiated) {
+            try base.withAccess { authorizedRoot -> HistoryUndoPreview.Operation in
+                let downloads = try Download.directory(downloadsDirectory)
+                switch stored {
+                case .move(let move):
+                    return .move(try prepareUndoMove(move.receipt, withinSource: authorizedRoot,
+                                                     withinDestination: downloads))
+                case .copy(let copy):
+                    return .copy(try prepareUndoCopy(copy.receipt, withinOriginal: downloads,
+                                                     withinCopy: authorizedRoot))
+                }
             }
         }.value
-        return HistoryUndoPreview(move: move, entryID: entryID, baseID: stored.baseID)
+        return HistoryUndoPreview(operation: operation, entryID: entryID, baseID: stored.baseID)
     }
 
     func undo(_ preview: HistoryUndoPreview, for entry: OperationHistoryEntry, approved: Bool) async throws {
-        guard approved, entry.canUndoMove, entry.persistentModelID == preview.entryID, !undoInProgress else {
+        guard approved, entry.canUndo, entry.persistentModelID == preview.entryID, !undoInProgress else {
             throw MoveError.approvalRequired
         }
         let context = try open().mainContext
@@ -117,11 +170,19 @@ final class OperationHistory: ObservableObject {
         defer { undoInProgress = false }
         let base = try authorizedBase(preview.baseID)
         let downloadsDirectory = self.downloadsDirectory
-        let move = preview.move
-        _ = try await Task.detached(priority: .userInitiated) {
-            try base.withAccess { sourceRoot in
-                try undoMove(move, approved: approved, withinSource: sourceRoot,
-                             withinDestination: Download.directory(downloadsDirectory))
+        let operation = preview.operation
+        let sendToTrash = self.sendToTrash
+        try await Task.detached(priority: .userInitiated) {
+            try base.withAccess { authorizedRoot in
+                let downloads = try Download.directory(downloadsDirectory)
+                switch operation {
+                case .move(let move):
+                    _ = try undoMove(move, approved: approved, withinSource: authorizedRoot,
+                                     withinDestination: downloads)
+                case .copy(let copy):
+                    _ = try undoCopy(copy, approved: approved, withinOriginal: downloads,
+                                     withinCopy: authorizedRoot, sendToTrash: sendToTrash)
+                }
             }
         }.value
         entry.undoneAt = .now

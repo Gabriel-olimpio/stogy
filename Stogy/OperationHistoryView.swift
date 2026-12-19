@@ -62,7 +62,7 @@ private struct OperationHistoryList: View {
             }
             .listStyle(.inset)
             .sheet(item: $undoEntry) { entry in
-                UndoMoveReview(history: history, entry: entry)
+                UndoReview(history: history, entry: entry)
             }
         }
     }
@@ -81,10 +81,10 @@ private struct OperationHistoryRow: View {
                 } else if entry.action == .trash {
                     location("Destino", path: "Lixo")
                 }
-                if entry.canUndoMove {
-                    Button("Desfazer movimentação", action: reviewUndo)
-                } else if entry.action == .move, entry.undoneAt == nil {
-                    Text("Desfazer indisponível para esta movimentação.")
+                if entry.canUndo {
+                    Button(entry.action == .copy ? "Desfazer cópia" : "Desfazer movimentação", action: reviewUndo)
+                } else if entry.undoneAt == nil, entry.action == .move || entry.action == .copy {
+                    Text("Desfazer indisponível para esta operação.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -97,7 +97,7 @@ private struct OperationHistoryRow: View {
                     Text(URL(fileURLWithPath: entry.sourcePath).lastPathComponent)
                         .font(.headline)
                         .lineLimit(2)
-                    Text(entry.undoneAt != nil ? "Movimentação desfeita" : entry.action?.resultTitle ?? "Operação concluída")
+                    Text(resultTitle)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -110,6 +110,11 @@ private struct OperationHistoryRow: View {
             .padding(.vertical, 5)
             .accessibilityElement(children: .combine)
         }
+    }
+
+    private var resultTitle: String {
+        if entry.undoneAt != nil { return entry.action == .copy ? "Cópia desfeita" : "Movimentação desfeita" }
+        return entry.action?.resultTitle ?? "Operação concluída"
     }
 
     private func location(_ title: String, path: String) -> some View {

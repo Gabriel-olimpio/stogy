@@ -77,7 +77,7 @@ struct FileTransferPlan: Sendable {
     let destination: URL
 
     private let paths: TransferPaths
-    private let snapshot: TransferSnapshot
+    let snapshot: TransferSnapshot
     private let destinationFilename: String
 
     var filename: String { paths.filename }
@@ -315,6 +315,12 @@ struct FileVersion: Codable, Equatable, Sendable {
         size = info.st_size
         modifiedSeconds = info.st_mtimespec.tv_sec
         modifiedNanoseconds = info.st_mtimespec.tv_nsec
+    }
+
+    static func read(from descriptor: Int32) throws -> FileVersion {
+        var info = stat()
+        guard fstat(descriptor, &info) == 0 else { throw posixError(errno) }
+        return FileVersion(info)
     }
 
     static func read(named filename: String, in directory: Int32) throws -> FileVersion {

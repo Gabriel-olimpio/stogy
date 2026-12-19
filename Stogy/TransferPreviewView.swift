@@ -6,6 +6,7 @@ struct TransferPreviewView: View {
     let source: URL
     let destination: URL?
     var title: String? = nil
+    var preservedOriginal: URL? = nil
 
     var body: some View {
         ScrollView {
@@ -29,7 +30,12 @@ struct TransferPreviewView: View {
                     let folder = source.deletingLastPathComponent()
                     location("Pasta", title: folder.lastPathComponent, icon: "folder.fill", detail: folder.path)
                 } else {
-                    location("Origem", title: source.lastPathComponent, icon: "doc", detail: source.path)
+                    location(preservedOriginal == nil ? "Origem" : "Cópia a enviar ao Lixo",
+                             title: source.lastPathComponent, icon: "doc", detail: source.path)
+                    if let preservedOriginal {
+                        location("Original preservado", title: preservedOriginal.lastPathComponent,
+                                 icon: "doc", detail: preservedOriginal.path)
+                    }
                     if let destination {
                         location("Destino", title: destination.deletingLastPathComponent().lastPathComponent,
                                  icon: "folder.fill", detail: destination.path)

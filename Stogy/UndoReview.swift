@@ -1,7 +1,7 @@
 import StogyCore
 import SwiftUI
 
-struct UndoMoveReview: View {
+struct UndoReview: View {
     enum Phase {
         case preparing
         case ready(HistoryUndoPreview)
@@ -22,14 +22,20 @@ struct UndoMoveReview: View {
                 case .preparing:
                     LauncherStatus(title: "Preparando a prévia…", symbol: "arrow.uturn.backward", busy: true)
                 case .ready(let preview):
-                    TransferPreviewView(action: .move, source: preview.move.source,
-                                        destination: preview.move.destination, title: "Desfazer movimentação")
+                    switch preview.operation {
+                    case .move(let move):
+                        TransferPreviewView(action: .move, source: move.source, destination: move.destination,
+                                            title: "Desfazer movimentação")
+                    case .copy(let copy):
+                        TransferPreviewView(action: .trash, source: copy.copy, destination: nil,
+                                            title: "Desfazer cópia", preservedOriginal: copy.original)
+                    }
                 case .executing:
-                    LauncherStatus(title: "Devolvendo arquivo…", symbol: "arrow.uturn.backward", busy: true)
+                    LauncherStatus(title: isCopy ? "Enviando cópia ao Lixo…" : "Devolvendo arquivo…", symbol: "arrow.uturn.backward", busy: true)
                 case .completed:
-                    LauncherStatus(title: "Movimentação desfeita", symbol: "checkmark", tone: .success)
+                    LauncherStatus(title: isCopy ? "Cópia desfeita" : "Movimentação desfeita", symbol: "checkmark", tone: .success)
                 case .failed(let message):
-                    LauncherStatus(title: "Não foi possível desfazer a movimentação", detail: message,
+                    LauncherStatus(title: "Não foi possível desfazer a operação", detail: message,
                                    symbol: "exclamationmark.triangle", tone: .warning)
                 }
             }
@@ -42,8 +48,9 @@ struct UndoMoveReview: View {
                 case .ready(let preview):
                     Button("Cancelar") { dismiss() }
                         .keyboardShortcut(.cancelAction)
-                    Button("Devolver arquivo") { confirm(preview) }
-                        .buttonStyle(LauncherButtonStyle(kind: .primary))
+                    Button(isCopy ? "Enviar cópia ao Lixo" : "Devolver arquivo",
+                           role: isCopy ? .destructive : nil) { confirm(preview) }
+                        .buttonStyle(LauncherButtonStyle(kind: isCopy ? .destructive : .primary))
                 case .preparing:
                     Button("Cancelar") { dismiss() }
                         .keyboardShortcut(.cancelAction)
@@ -68,6 +75,8 @@ struct UndoMoveReview: View {
         }
     }
 
+    private var isCopy: Bool { entry.action == .copy }
+
     private var isExecuting: Bool {
         if case .executing = phase { return true }
         return false
@@ -91,11 +100,15 @@ struct UndoMoveReview: View {
         case MoveError.destinationOccupied:
             "Já existe um item com esse nome na pasta original."
         case MoveError.invalidSource, MoveError.sourceChanged:
-            "O arquivo movido ou a pasta que o contém mudou desde a operação."
+            isCopy ? "O original, a cópia ou a pasta que os contém mudou desde a operação."
+                : "O arquivo movido ou a pasta que o contém mudou desde a operação."
         case MoveError.destinationChanged, MoveError.invalidDestinationDirectory:
-            "A pasta original mudou ou está indisponível."
+            isCopy ? "A pasta da cópia mudou ou está indisponível."
+                : "A pasta original mudou ou está indisponível."
         case MoveError.approvalRequired:
             "Abra uma nova prévia antes de confirmar."
+        case let error as TrashError:
+            error.localizedDescription
         default:
             "Confira se as pastas continuam disponíveis e autorizadas em Configurar pastas."
         }

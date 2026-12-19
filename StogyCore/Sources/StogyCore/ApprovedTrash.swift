@@ -5,7 +5,7 @@ public struct TrashPlan: Sendable {
     public let source: URL
 
     fileprivate let paths: TransferPaths
-    fileprivate let snapshot: TransferSnapshot
+    let snapshot: TransferSnapshot
 }
 
 public enum TrashError: LocalizedError, Equatable {

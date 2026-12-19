@@ -129,6 +129,12 @@ Expanda uma movimentação no **Histórico…** e clique em **Desfazer movimenta
 
 A opção aparece nas novas movimentações que guardaram a identidade do arquivo e das pastas. Os registros anteriores continuam disponíveis para consulta.
 
+### Desfazer uma cópia
+
+Expanda uma cópia no **Histórico…** e clique em **Desfazer cópia**. Confira os caminhos da cópia e do original na prévia. Confirme com **Enviar cópia ao Lixo**. O Stogy revalida os dois arquivos e as pastas, preserva o original e marca a operação como **Cópia desfeita**.
+
+A opção aparece nas novas cópias que guardaram os dados de revalidação. Se o original ou a cópia tiver mudado, o Stogy bloqueia o envio.
+
 ## Build e testes do launcher
 
 Execute na raiz do projeto. Os testes usam arquivos temporários. O teste do painel também usa uma sessão gráfica do macOS.
