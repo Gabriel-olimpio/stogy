@@ -162,6 +162,22 @@ Expanda um envio ao Lixo no **Histórico…** e clique em **Restaurar do Lixo**.
 
 A restauração fica disponível para envios que registraram o item devolvido pelo macOS e os dados para revalidá-lo. O Stogy bloqueia a restauração se o arquivo do Lixo foi removido, trocado ou modificado, ou se a pasta original mudou.
 
+## Archive local da beta v0.8
+
+Na raiz do projeto, gere o archive Release em uma pasta temporária e confira a assinatura e as permissões.
+
+```sh
+stogy_beta_dir=$(mktemp -d)
+stogy_archive="$stogy_beta_dir/Stogy-0.8.0.xcarchive"
+xcodebuild -project Stogy.xcodeproj -scheme Stogy -configuration Release \
+  -destination 'generic/platform=macOS' -archivePath "$stogy_archive" archive
+stogy_app="$stogy_archive/Products/Applications/Stogy.app"
+codesign --verify --strict "$stogy_app"
+codesign -d --xml --entitlements - "$stogy_app" | plutil -p -
+```
+
+O archive local usa assinatura ad hoc. Para distribuir a beta diretamente a outros Macs, use uma identidade **Developer ID Application** e a notarização da Apple antes de compartilhar o app. [Notarização para macOS](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
+
 ## Build e testes do launcher
 
 Execute na raiz do projeto. Os testes usam arquivos temporários. O teste do painel também usa uma sessão gráfica do macOS.

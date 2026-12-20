@@ -10,8 +10,8 @@ O Stogy é um organizador de arquivos local-first para macOS. Cada versão abaix
 | v0.4 · Command Pipeline | Interpretar comandos controlados, resolver caminhos, validar, confirmar e executar o plano | Concluída |
 | v0.5 · AI Integration | Interpretador estruturado com Foundation Models. Medir precisão e latência com pelo menos 20 pedidos rotulados, incluindo ambiguidades e pedidos inválidos | Concluída |
 | v0.6 · History & Undo | Histórico local e desfazer as operações suportadas | Em desenvolvimento |
-| v0.7 · Voice & Advanced Search | Entrada por voz e busca avançada dentro do escopo autorizado | Em desenvolvimento |
-| v0.8 · Private Beta | Teste em Macs reais, auditoria de permissões e distribuição restrita | Planejada |
+| v0.7 · Voice & Advanced Search | Entrada por voz e busca avançada dentro do escopo autorizado | Validada no Mac |
+| v0.8 · Private Beta | Teste em Macs reais, auditoria de permissões e distribuição restrita | Em preparação |
 | v1.0 · Public Release | CI, assinatura, desempenho e validação para distribuição pública | Planejada |
 
 ## Incrementos da v0.2
@@ -65,9 +65,23 @@ O Stogy é um organizador de arquivos local-first para macOS. Cada versão abaix
 ## Incrementos da v0.7
 
 - O campo do launcher recebe a transcrição do Ditado do macOS e mantém o texto editável. A composição fica a cargo do editor nativo. O usuário pede a interpretação e confirma a operação na prévia.
-- O teste gráfico com transcrição simulada verificou a composição, a prévia e a confirmação usando um arquivo fictício. A captura de voz pelo microfone fica para a validação manual.
+- O teste gráfico com transcrição simulada verificou a composição, a prévia e a confirmação usando um arquivo fictício.
 
 - A busca por nome percorre as bases autorizadas e suas subpastas em segundo plano. O launcher diferencia homônimos pelo caminho. Mostrar no Finder revalida a identidade do arquivo e o acesso à pasta.
 - Os testes com arquivos fictícios verificaram nomes com acentos, subpastas, deduplicação de bases sobrepostas, links simbólicos e a recusa de resultados após revogação. A prova com App Sandbox confirmou a busca pela autorização persistida e bloqueou uma pasta de controle.
+
+### Validação da v0.7 antes da beta privada · 20 de dezembro de 2026
+
+- Revisão `2faba6a` compilada em cópia limpa no macOS 27.2.1, build 26B131, com Xcode 27.2. A assinatura do app foi verificada. Passaram os 71 testes do StogyCore e a suíte gráfica do painel.
+- Busca com App Sandbox e arquivos fictícios. `⌘F` abriu o campo, a consulta sem acento apresentou dois arquivos homônimos em caminhos distintos, as setas mudaram a seleção e Enter acionou o Finder com o caminho selecionado. A pasta de controle ficou inacessível e a remoção do bookmark bloqueou nova busca.
+- Ditado nativo com fala pelo microfone, acionado pelo atalho do macOS com o campo do Stogy focado. A frase de teste apareceu no campo, permaneceu editável e gerou a prévia após a edição para um comando controlado. O arquivo fictício foi renomeado após a confirmação. As tentativas por reprodução de voz sintética ficaram sem transcrição.
+- O checkout local tinha nove arquivos Swift não versionados com sufixo `2.swift`. A compilação do pacote no checkout detectou redeclarações. A validação da revisão versionada usou uma cópia temporária, e os arquivos locais foram preservados.
+
+## Incrementos da v0.8
+
+- A revisão identificou nove cópias locais `2.swift` com conteúdo idêntico a revisões anteriores do Git. Como o Xcode e o SwiftPM descobrem fontes nas pastas do projeto, essas cópias causavam declarações duplicadas. Os arquivos foram arquivados fora do checkout. A suíte do StogyCore voltou a passar no checkout com 71 testes.
+- O archive Release local foi identificado como Stogy 0.8.0, build 1, com binário para Apple Silicon e Intel e macOS mínimo 26.6. A assinatura ad hoc foi verificada com Hardened Runtime. O app tem apenas App Sandbox, acesso de leitura e escrita a Downloads e às pastas escolhidas, e bookmarks com escopo do app.
+- A revisão das operações conferiu a exigência de aprovação, a revalidação entre prévia e execução e a proteção de nomes ocupados no núcleo. Os testes do painel e do histórico passaram contra o StogyCore de Release com arquivos fictícios e Lixo simulado. A prova com App Sandbox confirmou a busca autorizada e o bloqueio após revogação.
+- Distribuição restrita pendente de assinatura Developer ID e notarização. Os testes rodaram no Mac Apple Silicon disponível. O archive inclui Intel e ainda precisa de validação em um Mac Intel compatível.
 
 O [plano anterior](tasks/plan.md) e seu [checklist](tasks/todo.md) registram o protótipo macOS preservado no repositório.

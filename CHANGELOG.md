@@ -1,6 +1,10 @@
 # Changelog do Stogy
 
-## Em desenvolvimento · v0.7
+## Em desenvolvimento · v0.8
+
+- Identificada a versão 0.8.0 no app e preparado o archive Release local para a beta privada, com verificação da assinatura e das permissões.
+
+## v0.7
 
 - Adicionada a busca por nome em pastas autorizadas e subpastas, com caminho por resultado e opção de mostrar o arquivo no Finder.
 
