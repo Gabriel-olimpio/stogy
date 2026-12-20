@@ -67,4 +67,7 @@ O Stogy é um organizador de arquivos local-first para macOS. Cada versão abaix
 - O campo do launcher recebe a transcrição do Ditado do macOS e mantém o texto editável. A composição fica a cargo do editor nativo. O usuário pede a interpretação e confirma a operação na prévia.
 - O teste gráfico com transcrição simulada verificou a composição, a prévia e a confirmação usando um arquivo fictício. A captura de voz pelo microfone fica para a validação manual.
 
+- A busca por nome percorre as bases autorizadas e suas subpastas em segundo plano. O launcher diferencia homônimos pelo caminho. Mostrar no Finder revalida a identidade do arquivo e o acesso à pasta.
+- Os testes com arquivos fictícios verificaram nomes com acentos, subpastas, deduplicação de bases sobrepostas, links simbólicos e a recusa de resultados após revogação. A prova com App Sandbox confirmou a busca pela autorização persistida e bloqueou uma pasta de controle.
+
 O [plano anterior](tasks/plan.md) e seu [checklist](tasks/todo.md) registram o protótipo macOS preservado no repositório.

@@ -68,6 +68,10 @@ Painel único com três regiões persistentes: `CommandInputView` (topo), conte�
 
 Campo tem foco ao abrir. Ações rápidas preenchem o comando ou abrem um fluxo de seleção; nunca executam imediatamente. Na primeira integração de voz, mostre como acionar o Ditado do macOS com a tecla Microfone ou o atalho do sistema. O texto entra no próprio campo e permanece editável. O editor do AppKit recebe as teclas durante a composição, e **Interpretar pedido** abre a prévia pelo fluxo existente. Um controle de microfone próprio só aparece quando puder iniciar uma captura autorizada.
 
+#### Busca por nome em pastas autorizadas
+
+O botão **Pastas autorizadas** e o atalho **⌘F** abrem a busca no mesmo painel. Mantenha o campo focado e mostre o nome e a pasta de cada resultado, inclusive para arquivos homônimos. As setas selecionam. **Enter** ou **Mostrar no Finder** revela o resultado com o acesso e a identidade revalidados. **Esc** retorna ao campo de comandos. Indique quando alguma pasta não pôde ser consultada e ofereça acesso a **Configurar pastas**.
+
 ### 3.2 Review — Pré-visualização
 
 ```text

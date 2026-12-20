@@ -73,6 +73,12 @@ Se o Xcode exibir **Missing package product 'StogyCore'**, feche as janelas em q
 
 O Stogy recebe a transcrição como texto pelo editor do macOS. O sistema controla o microfone, o idioma e o tratamento do áudio. [Como usar o Ditado no Mac](https://support.apple.com/pt-br/guide/mac-help/mh40584/mac)
 
+## Buscar arquivos nas pastas autorizadas
+
+No launcher, clique em **Pastas autorizadas** ou pressione **⌘F**. Digite parte do nome ou da extensão. A busca compara nomes sem distinguir maiúsculas e acentos e inclui as subpastas das bases cadastradas. Cada resultado mostra o caminho da pasta para diferenciar arquivos homônimos.
+
+Use as setas ou clique para selecionar. Pressione **Enter** ou clique em **Mostrar no Finder** para localizar o arquivo. **Esc** retorna ao campo de comandos. Cadastre ou remova bases em **Configurar pastas**. A busca ignora itens ocultos, links simbólicos e o conteúdo de pacotes.
+
 ## Pedidos em linguagem natural na v0.5
 
 Digite um pedido e escolha **Interpretar pedido** ou pressione **⌥Enter**.
@@ -178,7 +184,8 @@ xcrun swiftc -swift-version 6 -I "$stogy_products" "$stogy_products/StogyCore.o"
 xcrun swiftc -swift-version 6 -I "$stogy_products" "$stogy_products/StogyCore.o" \
   Stogy/Download.swift Stogy/DownloadPicker.swift \
   Stogy/DestinationFolder.swift Stogy/DownloadMove.swift Stogy/FolderPicker.swift \
-  Stogy/LauncherAppearance.swift Stogy/NaturalTransferInterpreter.swift Stogy/SearchPanel.swift \
+  Stogy/LauncherAppearance.swift Stogy/NaturalTransferInterpreter.swift \
+  Stogy/SearchPanel.swift Stogy/AuthorizedFileSearch.swift \
   Stogy/OperationHistory.swift Stogy/TransferPreviewView.swift Tests/PanelSmoke.swift \
   -o "$stogy_build/PanelSmoke" && "$stogy_build/PanelSmoke"
 xcrun swiftc -swift-version 6 -I "$stogy_products" "$stogy_products/StogyCore.o" \

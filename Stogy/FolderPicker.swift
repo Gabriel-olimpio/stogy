@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor
 final class FolderPicker: ObservableObject {
     enum Screen {
-        case downloads, destinations, settings
+        case downloads, authorizedFiles, destinations, settings
     }
 
     enum ReviewedTransfer: Sendable {

@@ -2,6 +2,8 @@
 
 ## Em desenvolvimento · v0.7
 
+- Adicionada a busca por nome em pastas autorizadas e subpastas, com caminho por resultado e opção de mostrar o arquivo no Finder.
+
 - Adicionada entrada pelo Ditado do macOS no campo de comando. O painel orienta como acionar o Ditado e respeita a composição do editor antes de interpretar o pedido.
 
 ## v0.6

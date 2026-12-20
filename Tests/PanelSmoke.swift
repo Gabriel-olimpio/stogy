@@ -1,5 +1,6 @@
 import AppKit
 import StogyCore
+import Synchronization
 
 @main
 struct PanelSmoke {
@@ -13,6 +14,7 @@ struct PanelSmoke {
                 if !CommandLine.arguments.contains("--move-only") {
                     try await checkPanel()
                     try await checkDictatedCommand()
+                    try await checkAuthorizedFileSearch()
                     try await checkNaturalTrash()
                     try await checkConflictPanel()
                     try await checkDismissedRecovery()
@@ -240,6 +242,80 @@ struct PanelSmoke {
         let renamed = try Data(contentsOf: destination)
         precondition(renamed == contents && !files.fileExists(atPath: original.path))
         print("Entrada de texto do macOS: composição, transcrição editável, prévia e confirmação validadas.")
+    }
+
+    @MainActor
+    static func checkAuthorizedFileSearch() async throws {
+        let files = FileManager.default
+        let temporary = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try files.createDirectory(at: temporary, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: temporary) }
+        guard let canonicalPath = realpath(temporary.path, nil) else { throw POSIXError(.ENOENT) }
+        defer { free(canonicalPath) }
+        let fixture = URL(fileURLWithPath: String(cString: canonicalPath), isDirectory: true)
+        let authorized = fixture.appending(path: "Autorizada", directoryHint: .isDirectory)
+        let nested = authorized.appending(path: "Subpasta", directoryHint: .isDirectory)
+        let outside = fixture.appending(path: "Fora", directoryHint: .isDirectory)
+        let downloads = fixture.appending(path: "Downloads", directoryHint: .isDirectory)
+        for directory in [nested, outside, downloads] {
+            try files.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        let original = authorized.appending(path: "Relatório.txt")
+        let duplicateName = nested.appending(path: "Relatório.txt")
+        for file in [original, duplicateName, outside.appending(path: "Relatório.txt")] {
+            try Data("arquivo fictício".utf8).write(to: file)
+        }
+        try files.createSymbolicLink(at: authorized.appending(path: "Atalho"), withDestinationURL: outside)
+
+        let suite = "com.stogy.file-search-tests.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let bookmarks = FolderBookmarkStore(directory: fixture.appending(path: "Bookmarks"))
+        let picker = FolderPicker(defaults: defaults, bookmarks: bookmarks)
+        picker.register(authorized, replacing: nil)
+        picker.register(nested, replacing: nil)
+        precondition(picker.bases.count == 2)
+        let revealed = Mutex<[URL]>([])
+        let panel = SearchPanel(downloadsDirectory: downloads, folderPicker: picker) { url in
+            revealed.withLock { $0.append(url) }
+        }
+        defer { panel.orderOut(nil) }
+
+        panel.show()
+        press("f", keyCode: 3, in: panel, modifiers: .command)
+        precondition(picker.screen == .authorizedFiles)
+        guard let editor = panel.firstResponder as? NSTextView else { fatalError("Busca sem foco") }
+        editor.insertText("privado", replacementRange: NSRange(location: 0, length: 0))
+        editor.insertText("relatorio", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        let deadline = ContinuousClock.now + .seconds(4)
+        while panel.fileSearch.loading, .now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(!panel.fileSearch.loading && !panel.fileSearch.incomplete)
+        precondition(Set(panel.fileSearch.matches.map { $0.id.path }) == [original.path, duplicateName.path])
+        precondition(panel.fileSearch.matches.count == 2)
+
+        panel.fileSearch.highlighted = panel.fileSearch.matches.first { $0.id.path == original.path }?.id
+        press("\r", keyCode: 36, in: panel)
+        let revealDeadline = ContinuousClock.now + .seconds(3)
+        while revealed.withLock({ $0.isEmpty }), .now < revealDeadline { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(revealed.withLock { $0.map(\.path) } == [original.path])
+
+        // Removing the persisted authorization must also invalidate an already displayed result.
+        guard let base = picker.bases.first(where: { $0.path == authorized.path }) else {
+            fatalError("Pasta-base ausente")
+        }
+        try bookmarks.remove(base.id)
+        press("\r", keyCode: 36, in: panel)
+        let revokedDeadline = ContinuousClock.now + .seconds(3)
+        while !panel.fileSearch.revealFailed, .now < revokedDeadline { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(panel.fileSearch.revealFailed && revealed.withLock { $0.count } == 1)
+        editor.insertText("relatorio.txt", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        let retryDeadline = ContinuousClock.now + .seconds(4)
+        while panel.fileSearch.loading, .now < retryDeadline { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(panel.fileSearch.incomplete && panel.fileSearch.matches.map { $0.id.path } == [duplicateName.path])
+        precondition(picker.transferReview == nil)
+        press("\u{1b}", keyCode: 53, in: panel)
+        precondition(panel.isVisible && picker.screen == .downloads && panel.fileSearch.matches.isEmpty)
+        print("Busca autorizada: filtro por nome, subpastas, homônimos, sobreposição e revogação OK.")
     }
 
     @MainActor
