@@ -9,6 +9,11 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
     let folderPicker: FolderPicker
 
     private let searchField = NSTextField(string: "")
+    private var forwardingComposedInput = false
+
+    private var hasMarkedText: Bool {
+        (searchField.currentEditor() as? NSTextView)?.hasMarkedText() == true
+    }
     private let downloadsDirectory: URL?
     private var screenBeforeSettings: FolderPicker.Screen = .downloads
     private var openedSettingsDirectly = false
@@ -101,6 +106,13 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown {
             guard !folderPicker.moving else { return }
+            if hasMarkedText {
+                // Let the system finish the input before routing launcher shortcuts.
+                forwardingComposedInput = true
+                defer { forwardingComposedInput = false }
+                super.sendEvent(event)
+                return
+            }
             let isReturn = [kVK_Return, kVK_ANSI_KeypadEnter].contains(Int(event.keyCode))
             if isReturn {
                 guard !event.isARepeat else { return }
@@ -155,6 +167,7 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
         guard !folderPicker.moving else { return true }
+        guard !forwardingComposedInput, !textView.hasMarkedText() else { return false }
         switch command {
         case #selector(NSResponder.moveUp(_:)):
             moveSelection(by: -1)
@@ -185,7 +198,8 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
     }
 
     private func interpretSelection() {
-        guard folderPicker.screen == .downloads, folderPicker.transferReview == nil, !folderPicker.moving else { return }
+        guard folderPicker.screen == .downloads, folderPicker.transferReview == nil, !folderPicker.moving,
+              !hasMarkedText else { return }
         let text = searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         picker.search(for: text)
@@ -203,6 +217,7 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
         guard folderPicker.transferReview == nil else { return }
         switch folderPicker.screen {
         case .downloads:
+            guard !hasMarkedText else { return }
             let text = searchField.stringValue
             if FileCommand.action(in: text) != nil {
                 picker.search(for: text)
@@ -536,11 +551,19 @@ private struct SearchContent: View {
             LauncherGlyph(symbol: "folder", tone: .brand, size: 36)
             Divider().frame(height: 22).opacity(0.6)
             ZStack(alignment: .leading) {
-                SearchTextField(field: field)
-                    .frame(height: 26)
-                    .opacity(reviewing ? 0 : 1)
-                    .accessibilityHidden(reviewing)
-                    .allowsHitTesting(!settingsOpen && !reviewing && !folderPicker.moving)
+                VStack(alignment: .leading, spacing: 1) {
+                    SearchTextField(field: field)
+                        .frame(height: 26)
+                    if folderPicker.screen == .downloads {
+                        Text("Dite com a tecla Microfone ou o atalho de Ditado do macOS")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .help("Ative o Ditado em Ajustes do Sistema → Teclado.")
+                    }
+                }
+                .opacity(reviewing ? 0 : 1)
+                .accessibilityHidden(reviewing)
+                .allowsHitTesting(!settingsOpen && !reviewing && !folderPicker.moving)
                 if reviewing {
                     Text(title)
                         .font(.system(size: 15, weight: .medium))

@@ -1,6 +1,12 @@
 # Changelog do Stogy
 
-## Em desenvolvimento · v0.6
+## Em desenvolvimento · v0.7
+
+- Adicionada entrada pelo Ditado do macOS no campo de comando. O painel orienta como acionar o Ditado e respeita a composição do editor antes de interpretar o pedido.
+
+## v0.6
+
+- Adicionada a restauração pelo histórico de arquivos enviados ao Lixo. A prévia mostra o item e o caminho original. A confirmação revalida ambos e preserva nomes ocupados.
 
 - Adicionado o desfazer de renomeações pelo histórico. A prévia mostra o nome atual e o original. A confirmação revalida o arquivo e restaura o nome sem sobrescrever.
 

@@ -9,11 +9,13 @@ struct TransferPreviewView: View {
     var preservedOriginal: URL? = nil
     var restoresOriginalName = false
 
+    private var restoresFromTrash: Bool { action == .trash && destination != nil }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 10) {
-                    LauncherGlyph(symbol: action.launcherSymbol, tone: action == .trash ? .destructive : .accent,
+                    LauncherGlyph(symbol: action.launcherSymbol, tone: action == .trash && !restoresFromTrash ? .destructive : .accent,
                                   size: 38)
                     Text(title ?? (action == .trash ? "Enviar 1 arquivo ao Lixo?" : action.confirmationTitle))
                         .font(.system(size: 18, weight: .semibold))
@@ -31,13 +33,16 @@ struct TransferPreviewView: View {
                     let folder = source.deletingLastPathComponent()
                     location("Pasta", title: folder.lastPathComponent, icon: "folder.fill", detail: folder.path)
                 } else {
-                    location(preservedOriginal == nil ? "Origem" : "Cópia a enviar ao Lixo",
+                    location(restoresFromTrash ? "Arquivo no Lixo" : sourceLabel,
                              title: source.lastPathComponent, icon: "doc", detail: source.path)
                     if let preservedOriginal {
                         location("Original preservado", title: preservedOriginal.lastPathComponent,
                                  icon: "doc", detail: preservedOriginal.path)
                     }
-                    if let destination {
+                    if let destination, restoresFromTrash {
+                        location("Caminho original", title: destination.lastPathComponent,
+                                 icon: "folder.fill", detail: destination.path)
+                    } else if let destination {
                         location("Destino", title: destination.deletingLastPathComponent().lastPathComponent,
                                  icon: "folder.fill", detail: destination.path)
                     } else if action == .trash {
@@ -57,6 +62,10 @@ struct TransferPreviewView: View {
             .padding(.horizontal, 18)
             .padding(.vertical, 14)
         }
+    }
+
+    private var sourceLabel: String {
+        preservedOriginal == nil ? "Origem" : "Cópia a enviar ao Lixo"
     }
 
     private func location(_ label: String, title: String, icon: String, detail: String? = nil) -> some View {

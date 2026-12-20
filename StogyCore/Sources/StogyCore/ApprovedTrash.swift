@@ -8,6 +8,25 @@ public struct TrashPlan: Sendable {
     let snapshot: TransferSnapshot
 }
 
+public struct TrashReceipt: Codable, Sendable {
+    public let original: URL
+    public let trashed: URL
+    fileprivate let originalSnapshot: TransferSnapshot
+    fileprivate let trashedFile: FileVersion
+}
+
+public struct TrashResult: Sendable {
+    public let destination: URL?
+    public let receipt: TrashReceipt?
+}
+
+public struct RestoreTrashPlan: Sendable {
+    fileprivate let transfer: FileTransferPlan
+
+    public var source: URL { transfer.source }
+    public var destination: URL { transfer.destination }
+}
+
 public enum TrashError: LocalizedError, Equatable {
     case recoveryRequired(URL)
     case locationUnverified(URL)
@@ -32,15 +51,23 @@ public func prepareTrash(from source: URL, within authorizedDirectory: URL) thro
 
 /// Sends the reviewed file to the macOS Trash after explicit approval.
 public func trashFile(_ plan: TrashPlan, approved: Bool) throws -> URL? {
-    try trashFile(plan, approved: approved, using: sendToSystemTrash)
+    try trashFileRecordingReceipt(plan, approved: approved).destination
 }
 
-/// Sends a single approved file to the system Trash, preserving the staged file on a failed rollback.
+public func trashFileRecordingReceipt(_ plan: TrashPlan, approved: Bool) throws -> TrashResult {
+    try trashFileRecordingReceipt(plan, approved: approved, using: sendToSystemTrash)
+}
+
 func trashFile(
-    _ plan: TrashPlan,
-    approved: Bool,
-    using sendToTrash: (URL) throws -> URL?
+    _ plan: TrashPlan, approved: Bool, using sendToTrash: (URL) throws -> URL?
 ) throws -> URL? {
+    try trashFileRecordingReceipt(plan, approved: approved, using: sendToTrash).destination
+}
+
+/// Captures the file's identity across trash publication without needing to open the Trash directory.
+public func trashFileRecordingReceipt(
+    _ plan: TrashPlan, approved: Bool, using sendToTrash: (URL) throws -> URL?
+) throws -> TrashResult {
     guard approved else { throw MoveError.approvalRequired }
 
     return try plan.paths.withRevalidatedDirectories(matching: plan.snapshot) { handles in
@@ -74,7 +101,21 @@ func trashFile(
                 throw MoveError.sourceChanged
             }
 
-            return try sendToTrash(stagedURL)
+            let item = openat(visible, filename, O_EVTONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+            defer { if item >= 0 { close(item) } }
+            let openedVersion = item >= 0 ? try? FileVersion.read(from: item) : nil
+            let destination = try sendToTrash(stagedURL)
+            let receipt: TrashReceipt?
+            if let destination, destination.isFileURL,
+               destination.path != plan.source.path, destination.path != stagedURL.path,
+               openedVersion == staged, let trashed = try? FileVersion.read(from: item),
+               trashed.matchesAfterRename(staged) {
+                receipt = TrashReceipt(original: plan.source, trashed: destination,
+                                       originalSnapshot: plan.snapshot, trashedFile: trashed)
+            } else {
+                receipt = nil
+            }
+            return TrashResult(destination: destination, receipt: receipt)
         } catch {
             let recoveryURL = lastKnownURL(in: staging, for: stagedURL)
             guard let current = try? FileVersion.read(named: filename, in: staging),
@@ -89,6 +130,35 @@ func trashFile(
             throw error
         }
     }
+}
+
+/// Restores only the recorded item to the exact original folder and filename.
+public func prepareRestoreTrash(
+    _ receipt: TrashReceipt, withinTrash trashDirectory: URL, withinOriginal originalRoot: URL
+) throws -> RestoreTrashPlan {
+    guard trashDirectory.isFileURL,
+          receipt.trashed.deletingLastPathComponent().path.utf8.elementsEqual(trashDirectory.path.utf8) else {
+        throw MoveError.outsideAuthorizedDirectory
+    }
+    let transfer = try FileTransferPlan(
+        from: receipt.trashed, into: receipt.original.deletingLastPathComponent(), within: trashDirectory,
+        destinationRoot: originalRoot, newName: receipt.original.lastPathComponent
+    )
+    guard transfer.snapshot.source == receipt.trashedFile else { throw MoveError.sourceChanged }
+    guard transfer.snapshot.destinationRoot == receipt.originalSnapshot.root,
+          transfer.snapshot.destinationParent == receipt.originalSnapshot.sourceParent else {
+        throw MoveError.destinationChanged
+    }
+    return RestoreTrashPlan(transfer: transfer)
+}
+
+public func restoreTrashedFile(
+    _ plan: RestoreTrashPlan, approved: Bool, withinTrash trashDirectory: URL, withinOriginal originalRoot: URL
+) throws -> URL {
+    guard approved else { throw MoveError.approvalRequired }
+    try plan.transfer.requireSourceAuthorization(at: trashDirectory)
+    try plan.transfer.requireDestinationAuthorization(at: originalRoot)
+    return try plan.transfer.renameAfterApproval(approved)
 }
 
 private func lastKnownURL(in directory: Int32, for stagedURL: URL) -> URL {

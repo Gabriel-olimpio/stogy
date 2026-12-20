@@ -12,11 +12,12 @@ final class OperationHistoryEntry {
     var moveUndoData: Data?
     var copyUndoData: Data?
     var renameUndoData: Data?
+    var trashUndoData: Data?
     var undoneAt: Date?
 
     init(
         action: FileCommand.Action, source: URL, destination: URL?,
-        moveUndoData: Data? = nil, copyUndoData: Data? = nil, renameUndoData: Data? = nil
+        moveUndoData: Data? = nil, copyUndoData: Data? = nil, renameUndoData: Data? = nil, trashUndoData: Data? = nil
     ) {
         completedAt = .now
         actionKey = action.rawValue
@@ -25,6 +26,7 @@ final class OperationHistoryEntry {
         self.moveUndoData = moveUndoData
         self.copyUndoData = copyUndoData
         self.renameUndoData = renameUndoData
+        self.trashUndoData = trashUndoData
     }
 
     var action: FileCommand.Action? { FileCommand.Action(rawValue: actionKey) }
@@ -34,7 +36,8 @@ final class OperationHistoryEntry {
         case .move: return moveUndoData != nil
         case .copy: return copyUndoData != nil
         case .rename: return renameUndoData != nil
-        case .trash, nil: return false
+        case .trash: return trashUndoData != nil
+        case nil: return false
         }
     }
 }
@@ -53,12 +56,13 @@ enum HistoryUndoReceipt: Sendable {
     case move(HistoryMoveUndo)
     case copy(HistoryCopyUndo)
     case rename(MoveReceipt)
+    case trash(TrashReceipt)
 
     var baseID: UUID? {
         switch self {
         case .move(let stored): stored.baseID
         case .copy(let stored): stored.baseID
-        case .rename: nil
+        case .rename, .trash: nil
         }
     }
 }
@@ -68,11 +72,16 @@ struct HistoryUndoPreview {
         case move(MovePlan)
         case copy(UndoCopyPlan)
         case rename(RenamePlan)
+        case trash(RestoreTrashPlan)
     }
 
     let operation: Operation
     fileprivate let entryID: PersistentIdentifier
     fileprivate let baseID: UUID?
+}
+
+enum HistoryUndoError: Error {
+    case trashAccessRequired(URL)
 }
 
 @MainActor
@@ -121,15 +130,17 @@ final class OperationHistory: ObservableObject {
     ) {
         do {
             let encoder = JSONEncoder()
-            let (moveData, copyData, renameData): (Data?, Data?, Data?) = switch undoReceipt {
-            case .move(let stored): (try encoder.encode(stored), nil, nil)
-            case .copy(let stored): (nil, try encoder.encode(stored), nil)
-            case .rename(let stored): (nil, nil, try encoder.encode(stored))
-            case nil: (nil, nil, nil)
+            let (moveData, copyData, renameData, trashData): (Data?, Data?, Data?, Data?) = switch undoReceipt {
+            case .move(let stored): (try encoder.encode(stored), nil, nil, nil)
+            case .copy(let stored): (nil, try encoder.encode(stored), nil, nil)
+            case .rename(let stored): (nil, nil, try encoder.encode(stored), nil)
+            case .trash(let stored): (nil, nil, nil, try encoder.encode(stored))
+            case nil: (nil, nil, nil, nil)
             }
             let context = try open().mainContext
             let entry = OperationHistoryEntry(action: action, source: source, destination: destination,
-                                              moveUndoData: moveData, copyUndoData: copyData, renameUndoData: renameData)
+                                              moveUndoData: moveData, copyUndoData: copyData,
+                                              renameUndoData: renameData, trashUndoData: trashData)
             context.insert(entry)
             do {
                 try context.save()
@@ -153,6 +164,8 @@ final class OperationHistory: ObservableObject {
             stored = .copy(try decoder.decode(HistoryCopyUndo.self, from: data))
         } else if entry.action == .rename, let data = entry.renameUndoData {
             stored = .rename(try decoder.decode(MoveReceipt.self, from: data))
+        } else if entry.action == .trash, let data = entry.trashUndoData {
+            stored = .trash(try decoder.decode(TrashReceipt.self, from: data))
         } else {
             throw MoveError.invalidSource
         }
@@ -170,6 +183,14 @@ final class OperationHistory: ObservableObject {
                                                      withinCopy: authorizedRoot))
                 case .rename(let receipt):
                     return .rename(try prepareUndoRename(receipt, within: downloads))
+                case .trash(let receipt):
+                    let trashDirectory = receipt.trashed.deletingLastPathComponent()
+                    do {
+                        return .trash(try prepareRestoreTrash(receipt, withinTrash: trashDirectory,
+                                                              withinOriginal: downloads))
+                    } catch let error as POSIXError where error.code == .EPERM || error.code == .EACCES {
+                        throw HistoryUndoError.trashAccessRequired(trashDirectory)
+                    }
                 }
             }
         }.value
@@ -198,6 +219,10 @@ final class OperationHistory: ObservableObject {
                                      withinCopy: authorizedRoot, sendToTrash: sendToTrash)
                 case .rename(let rename):
                     _ = try undoRename(rename, approved: approved, within: downloads)
+                case .trash(let restore):
+                    _ = try restoreTrashedFile(restore, approved: approved,
+                                               withinTrash: restore.source.deletingLastPathComponent(),
+                                               withinOriginal: downloads)
                 }
             }
         }.value
@@ -213,7 +238,7 @@ final class OperationHistory: ObservableObject {
         _ base: FolderBase?, downloadsDirectory: URL?, _ work: (URL, URL) throws -> Result
     ) throws -> Result {
         let downloads = try Download.directory(downloadsDirectory)
-        // Renames run entirely inside Downloads and have no destination bookmark.
+        // Renaming and restoring from Trash do not use a registered destination.
         guard let base else { return try work(downloads, downloads) }
         return try base.withAccess { try work(downloads, $0) }
     }

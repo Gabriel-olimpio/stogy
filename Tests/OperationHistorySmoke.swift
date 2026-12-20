@@ -31,14 +31,18 @@ struct OperationHistorySmoke {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let bookmarks = FolderBookmarkStore(directory: root.appending(path: "Bookmarks"))
-        let simulateTrash: @Sendable (TrashPlan, Bool) throws -> URL? = { plan, approved in
-            precondition(approved)
-            let target = simulatedTrash.appending(path: plan.source.lastPathComponent)
-            try FileManager.default.moveItem(at: plan.source, to: target)
-            return target
+        let simulateTrash: @Sendable (TrashPlan, Bool) throws -> TrashResult = { plan, approved in
+            try trashFileRecordingReceipt(plan, approved: approved) { staged in
+                let target = simulatedTrash.appending(path: staged.lastPathComponent)
+                try FileManager.default.moveItem(at: staged, to: target)
+                return target
+            }
+        }
+        let simulateUndoCopy: @Sendable (TrashPlan, Bool) throws -> URL? = { plan, approved in
+            try simulateTrash(plan, approved).destination
         }
         let history = OperationHistory(fileURL: storeURL, bookmarks: bookmarks, defaults: defaults,
-                                       downloadsDirectory: downloads, sendToTrash: simulateTrash)
+                                       downloadsDirectory: downloads, sendToTrash: simulateUndoCopy)
         let picker = FolderPicker(defaults: defaults, bookmarks: bookmarks, history: history, sendToTrash: simulateTrash)
         picker.register(destination, replacing: nil)
         precondition(picker.settingsError == nil)
@@ -91,14 +95,14 @@ struct OperationHistorySmoke {
             precondition(records.count == index + 1)
             let latest = records[0]
             precondition(latest.action == action && latest.sourcePath == source.path && latest.destinationPath == target.path)
-            precondition(latest.canUndo == (action != .trash))
+            precondition(latest.canUndo)
             try check(Data(contentsOf: target) == contents)
             precondition(files.fileExists(atPath: source.path) == (action == .copy))
             picker.cancelReview()
         }
 
         let reopenedHistory = OperationHistory(fileURL: storeURL, bookmarks: bookmarks, defaults: defaults,
-                                               downloadsDirectory: downloads, sendToTrash: simulateTrash)
+                                               downloadsDirectory: downloads, sendToTrash: simulateUndoCopy)
         let reopened = try reopenedHistory.open()
         let persisted = try reopened.mainContext.fetch(
             FetchDescriptor(sortBy: [SortDescriptor(\OperationHistoryEntry.completedAt, order: .reverse)])
@@ -182,12 +186,40 @@ struct OperationHistorySmoke {
         try await reopenedHistory.undo(renewedPreview, for: renamed, approved: true)
         try check(Data(contentsOf: originalName) == contents)
         precondition(!files.fileExists(atPath: currentName.path) && renamed.undoneAt != nil && !renamed.canUndo)
+        let discarded = persisted[0]
+        let discardedURL = simulatedTrash.appending(path: "descartar.txt")
+        let originalURL = downloads.appending(path: "descartar.txt")
+        let restorePreview = try await reopenedHistory.prepareUndo(for: discarded)
+        guard case .trash(let restore) = restorePreview.operation else {
+            preconditionFailure("Prévia de restauração esperada.")
+        }
+        precondition(restore.source.path == discardedURL.path && restore.destination.path == originalURL.path)
+        do {
+            try await reopenedHistory.undo(restorePreview, for: discarded, approved: false)
+            preconditionFailure("Restauração executou sem confirmação.")
+        } catch MoveError.approvalRequired {
+        }
+        try otherContents.write(to: originalURL, options: .withoutOverwriting)
+        do {
+            try await reopenedHistory.undo(restorePreview, for: discarded, approved: true)
+            preconditionFailure("Restauração sobrescreveu o caminho original.")
+        } catch MoveError.destinationOccupied {
+        }
+        precondition(discarded.canUndo && discarded.undoneAt == nil)
+        try check(Data(contentsOf: originalURL) == otherContents)
+        try check(Data(contentsOf: discardedURL) == contents)
+        try files.removeItem(at: originalURL)
+        let renewedRestore = try await reopenedHistory.prepareUndo(for: discarded)
+        try await reopenedHistory.undo(renewedRestore, for: discarded, approved: true)
+        try check(Data(contentsOf: originalURL) == contents)
+        precondition(!files.fileExists(atPath: discardedURL.path) && discarded.undoneAt != nil && !discarded.canUndo)
         let reloaded = try OperationHistory(fileURL: storeURL).open()
         let finalEntries = try reloaded.mainContext.fetch(FetchDescriptor<OperationHistoryEntry>())
         precondition(finalEntries.count == cases.count && finalEntries.first { $0.action == .move }?.undoneAt != nil)
         precondition(finalEntries.first { $0.action == .copy }?.undoneAt != nil)
         precondition(finalEntries.first { $0.action == .rename }?.undoneAt != nil)
-        print("Histórico local: quatro ações, ordem, persistência, cancelamento, colisão, falha de gravação e desfazer movimentação, cópia e renomeação após reabertura, com Lixo simulado.")
+        precondition(finalEntries.first { $0.action == .trash }?.undoneAt != nil)
+        print("Histórico local: quatro ações, ordem, persistência, cancelamento, colisão, falha de gravação e desfazer movimentação, cópia, renomeação e envio ao Lixo após reabertura, com Lixo simulado.")
     }
 
     static func check(_ condition: Bool, file: StaticString = #fileID, line: UInt = #line) {

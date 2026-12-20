@@ -64,6 +64,15 @@ Para verificar pelo seletor sem usar arquivos pessoais, crie uma pasta de teste 
 
 Se o Xcode exibir **Missing package product 'StogyCore'**, feche as janelas em que o pacote está aberto separadamente e feche o projeto Stogy. Reabra apenas o `Stogy.xcodeproj`. Você pode acessar o código do pacote pelo navegador do próprio projeto. Se o erro persistir, use **File → Packages → Resolve Package Versions**.
 
+## Ditar um pedido na v0.7
+
+1. Ative **Ditado** em **Ajustes do Sistema → Teclado** e confira o atalho configurado.
+2. Abra o launcher com **⌃⌥Espaço**. Com o campo focado, pressione a tecla **Microfone** ou o atalho de Ditado do macOS e fale o pedido.
+3. Encerre o Ditado com a mesma tecla ou atalho. Confira e edite o texto, depois clique em **Interpretar pedido** ou pressione **⌥Enter**.
+4. Confira a prévia e confirme pelo botão da operação.
+
+O Stogy recebe a transcrição como texto pelo editor do macOS. O sistema controla o microfone, o idioma e o tratamento do áudio. [Como usar o Ditado no Mac](https://support.apple.com/pt-br/guide/mac-help/mh40584/mac)
+
 ## Pedidos em linguagem natural na v0.5
 
 Digite um pedido e escolha **Interpretar pedido** ou pressione **⌥Enter**.
@@ -140,6 +149,12 @@ A opção aparece nas novas cópias que guardaram os dados de revalidação. Se 
 Expanda uma renomeação no **Histórico…** e clique em **Desfazer renomeação**. Confira o **Nome atual**, o **Nome original** e a pasta na prévia. Clique em **Restaurar nome original** para confirmar. O Stogy revalida o arquivo e preserva qualquer item que já esteja usando o nome original.
 
 A opção aparece nas renomeações registradas com dados de revalidação. As anteriores podem ser consultadas no histórico.
+
+### Restaurar um arquivo do Lixo
+
+Expanda um envio ao Lixo no **Histórico…** e clique em **Restaurar do Lixo**. Se o macOS solicitar acesso, selecione a pasta indicada. Confira o item no Lixo e o caminho original na prévia e clique em **Restaurar arquivo**. O Stogy revalida o item e o destino antes de restaurar e preserva itens que já ocupem o caminho original.
+
+A restauração fica disponível para envios que registraram o item devolvido pelo macOS e os dados para revalidá-lo. O Stogy bloqueia a restauração se o arquivo do Lixo foi removido, trocado ou modificado, ou se a pasta original mudou.
 
 ## Build e testes do launcher
 

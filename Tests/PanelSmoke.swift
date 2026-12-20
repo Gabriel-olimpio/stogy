@@ -12,6 +12,7 @@ struct PanelSmoke {
                 try await checkMoveSelection()
                 if !CommandLine.arguments.contains("--move-only") {
                     try await checkPanel()
+                    try await checkDictatedCommand()
                     try await checkNaturalTrash()
                     try await checkConflictPanel()
                     try await checkDismissedRecovery()
@@ -172,6 +173,76 @@ struct PanelSmoke {
     }
 
     @MainActor
+    static func checkDictatedCommand() async throws {
+        let files = FileManager.default
+        let temporary = files.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try files.createDirectory(at: temporary, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: temporary) }
+        guard let canonicalPath = realpath(temporary.path, nil) else { throw POSIXError(.ENOENT) }
+        defer { free(canonicalPath) }
+        let folder = URL(fileURLWithPath: String(cString: canonicalPath), isDirectory: true)
+        let original = folder.appending(path: "Rascunho.txt")
+        let destination = folder.appending(path: "Revisado.txt")
+        let contents = Data("arquivo fictício".utf8)
+        try contents.write(to: original)
+        let command = try FileCommand(action: .rename, filename: "Rascunho.txt", targetName: "Revisado.txt")
+        let transcript = "Renomeie Rascunho.txt para Revisado.txt."
+        let suite = "com.stogy.dictation-tests.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let picker = FolderPicker(defaults: defaults, bookmarks: FolderBookmarkStore(directory: folder),
+                                  interpretTransfer: { text in
+            precondition(text == transcript)
+            return command
+        })
+        let panel = SearchPanel(downloadsDirectory: folder, folderPicker: picker)
+        defer { panel.orderOut(nil) }
+        panel.show()
+        guard let editor = panel.firstResponder as? NSTextView else {
+            fatalError("Campo sem foco para a entrada de texto do macOS")
+        }
+        precondition(editor.inputContext != nil)
+
+        // Exercise the native text input interface with a simulated transcript and no audio.
+        let partial = "Renomeie Rascunho"
+        editor.setMarkedText(partial, selectedRange: NSRange(location: partial.utf16.count, length: 0),
+                             replacementRange: NSRange(location: 0, length: 0))
+        precondition(editor.hasMarkedText())
+        press("\r", keyCode: 36, in: panel, modifiers: .option)
+        precondition(picker.screen == .downloads && picker.transferReview == nil)
+        editor.insertText(transcript, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        precondition(!editor.hasMarkedText() && editor.string == transcript)
+        precondition(panel.picker.query == transcript && picker.transferReview == nil)
+        precondition(files.fileExists(atPath: original.path) && !files.fileExists(atPath: destination.path))
+
+        press("\r", keyCode: 36, in: panel, modifiers: .option)
+        guard case .interpreting = picker.transferReview else {
+            fatalError("Interpretação da transcrição não iniciada: \(String(describing: picker.transferReview))")
+        }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while .now < deadline {
+            if case .ready = picker.transferReview { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard case .ready(let plan) = picker.transferReview else {
+            fatalError("Prévia do texto ditado indisponível: \(String(describing: picker.transferReview))")
+        }
+        precondition(plan.action == .rename && plan.paths.destination?.path == destination.path)
+        press("\r", keyCode: 36, in: panel)
+        precondition(files.fileExists(atPath: original.path) && !files.fileExists(atPath: destination.path))
+        picker.confirmReview()
+        let executionDeadline = ContinuousClock.now + .seconds(3)
+        while .now < executionDeadline {
+            if case .completed = picker.transferReview { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard case .completed = picker.transferReview else { fatalError("Renomeação fictícia não concluída") }
+        let renamed = try Data(contentsOf: destination)
+        precondition(renamed == contents && !files.fileExists(atPath: original.path))
+        print("Entrada de texto do macOS: composição, transcrição editável, prévia e confirmação validadas.")
+    }
+
+    @MainActor
     static func checkNaturalTrash() async throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -195,8 +266,10 @@ struct PanelSmoke {
                                   interpretTransfer: { _ in command },
                                   sendToTrash: { plan, approved in
             precondition(approved && plan.source == source)
-            try FileManager.default.moveItem(at: plan.source, to: trashed)
-            return trashed
+            return try trashFileRecordingReceipt(plan, approved: approved) { staged in
+                try FileManager.default.moveItem(at: staged, to: trashed)
+                return trashed
+            }
         })
         let panel = SearchPanel(downloadsDirectory: canonicalDownloads, folderPicker: picker)
         defer { panel.orderOut(nil) }

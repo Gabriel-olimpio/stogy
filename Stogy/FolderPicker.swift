@@ -32,7 +32,7 @@ final class FolderPicker: ObservableObject {
         }
 
         func execute(
-            using bases: [FolderBase], sendToTrash: (TrashPlan, Bool) throws -> URL?
+            using bases: [FolderBase], sendToTrash: (TrashPlan, Bool) throws -> TrashResult
         ) throws -> (destination: URL?, undoReceipt: HistoryUndoReceipt?) {
             switch self {
             case .move(let plan, let baseID):
@@ -49,7 +49,8 @@ final class FolderPicker: ObservableObject {
                 let result = try renameFileRecordingReceipt(plan, approved: true)
                 return (result.destination, result.receipt.map(HistoryUndoReceipt.rename))
             case .trash(let plan):
-                return (try sendToTrash(plan, true), nil)
+                let result = try sendToTrash(plan, true)
+                return (result.destination, result.receipt.map(HistoryUndoReceipt.trash))
             }
         }
 
@@ -361,7 +362,7 @@ final class FolderPicker: ObservableObject {
     private let defaults: UserDefaults
     private let bookmarks: FolderBookmarkStore
     private let history: OperationHistory?
-    private let sendToTrash: @Sendable (TrashPlan, Bool) throws -> URL?
+    private let sendToTrash: @Sendable (TrashPlan, Bool) throws -> TrashResult
     private var folders: [DestinationFolder] = []
     private var loadTask: Task<Void, Never>?
     private var reviewTask: Task<Void, Never>?
@@ -372,7 +373,7 @@ final class FolderPicker: ObservableObject {
         bookmarks: FolderBookmarkStore = .stogy,
         history: OperationHistory? = nil,
         interpretTransfer: @escaping @Sendable (String) async throws -> FileCommand = NaturalTransferInterpreter.interpret,
-        sendToTrash: @escaping @Sendable (TrashPlan, Bool) throws -> URL? = StogyCore.trashFile
+        sendToTrash: @escaping @Sendable (TrashPlan, Bool) throws -> TrashResult = StogyCore.trashFileRecordingReceipt
     ) {
         self.defaults = defaults
         self.bookmarks = bookmarks

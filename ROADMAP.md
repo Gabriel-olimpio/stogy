@@ -10,7 +10,7 @@ O Stogy é um organizador de arquivos local-first para macOS. Cada versão abaix
 | v0.4 · Command Pipeline | Interpretar comandos controlados, resolver caminhos, validar, confirmar e executar o plano | Concluída |
 | v0.5 · AI Integration | Interpretador estruturado com Foundation Models. Medir precisão e latência com pelo menos 20 pedidos rotulados, incluindo ambiguidades e pedidos inválidos | Concluída |
 | v0.6 · History & Undo | Histórico local e desfazer as operações suportadas | Em desenvolvimento |
-| v0.7 · Voice & Advanced Search | Entrada por voz e busca avançada dentro do escopo autorizado | Planejada |
+| v0.7 · Voice & Advanced Search | Entrada por voz e busca avançada dentro do escopo autorizado | Em desenvolvimento |
 | v0.8 · Private Beta | Teste em Macs reais, auditoria de permissões e distribuição restrita | Planejada |
 | v1.0 · Public Release | CI, assinatura, desempenho e validação para distribuição pública | Planejada |
 
@@ -59,5 +59,12 @@ O Stogy é um organizador de arquivos local-first para macOS. Cada versão abaix
 - Os testes com arquivos fictícios cobriram cópia substituída, original ausente e restauração da cópia quando o envio falha. A prova com App Sandbox enviou somente a cópia ao Lixo simulado. Um banco anterior abriu com o registro da cópia disponível para consulta.
 - Uma renomeação com recibo pode ser desfeita no histórico. A prévia mostra o nome atual e o original. Confirme para restaurar o nome na mesma pasta. O Stogy revalida a identidade do arquivo e recusa nomes ocupados.
 - Os testes com arquivos fictícios cobriram falta de aprovação, substituição do arquivo e colisão antes ou depois da prévia. A prova com App Sandbox preservou o item que ocupava o nome original e restaurou o nome após nova prévia. Um banco anterior abriu com a renomeação disponível para consulta.
+- O histórico restaura um arquivo do Lixo quando o envio guardou o caminho resultante e a identidade do item. A prévia mostra o caminho original, e a execução exige confirmação e recusa arquivos modificados, pastas substituídas e destinos ocupados.
+- Os testes com Lixo simulado cobriram cancelamento, ausência ou substituição do item, colisão e preservação do histórico antigo. A prova assinada em dois processos verificou que o App Sandbox bloqueia a pasta externa antes da autorização e permite a restauração depois que o macOS concede acesso a ela.
+
+## Incrementos da v0.7
+
+- O campo do launcher recebe a transcrição do Ditado do macOS e mantém o texto editável. A composição fica a cargo do editor nativo. O usuário pede a interpretação e confirma a operação na prévia.
+- O teste gráfico com transcrição simulada verificou a composição, a prévia e a confirmação usando um arquivo fictício. A captura de voz pelo microfone fica para a validação manual.
 
 O [plano anterior](tasks/plan.md) e seu [checklist](tasks/todo.md) registram o protótipo macOS preservado no repositório.
