@@ -164,6 +164,8 @@ A restauração fica disponível para envios que registraram o item devolvido pe
 
 ## Archive local da beta v0.8
 
+A etapa atual é manter o código-fonte no GitHub e testar no Mac de desenvolvimento. Para compilar e usar o Stogy nesse Mac, siga [Executar o launcher macOS](#executar-o-launcher-macos). A distribuição do app assinado e os testes em outro Mac ficam para uma etapa futura.
+
 Na raiz do projeto, gere o archive Release em uma pasta temporária e confira a assinatura e as permissões.
 
 ```sh
@@ -177,6 +179,32 @@ codesign -d --xml --entitlements - "$stogy_app" | plutil -p -
 ```
 
 O archive local usa assinatura ad hoc. Para distribuir a beta diretamente a outros Macs, use uma identidade **Developer ID Application** e a notarização da Apple antes de compartilhar o app. [Notarização para macOS](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
+
+### Assinar e notarizar a beta no Xcode
+
+1. Entre com a Apple Account da equipe em **Xcode → Settings → Accounts**. O titular de uma inscrição ativa no Apple Developer Program pode selecionar a equipe e criar uma identidade em **Manage Certificates → + → Developer ID Application**. Mantenha a chave privada nas Chaves do macOS. [Certificados Developer ID](https://developer.apple.com/help/account/certificates/create-developer-id-certificates) · [Gerenciar identidades no Xcode](https://developer.apple.com/documentation/xcode/sharing-your-teams-signing-certificates)
+2. Confira a identidade local com `security find-identity -v -p codesigning`. A lista deve incluir **Developer ID Application** após a instalação da identidade local. Uma equipe com acesso a um certificado Developer ID gerenciado pela Apple pode selecioná-lo no fluxo de distribuição do Xcode. [Certificados gerenciados pela Apple](https://developer.apple.com/help/account/certificates/cloud-managed-certificates/)
+3. Abra o archive `Stogy-0.8.0.xcarchive` no Xcode e selecione **Stogy 0.8.0 (1)** em **Window → Organizer → Archives**. Em **Distribute App**, selecione **Custom → Direct Distribution → Upload** com a equipe correta. No fluxo que apresenta **Developer ID**, selecione essa opção e então **Upload**. [Distribuição no Xcode](https://developer.apple.com/documentation/xcode/customizing-your-distribution-method) · [Notarização no Organizer](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
+4. Após a aceitação da Apple, volte ao Organizer e exporte o app notarizado. No Terminal, entre na pasta exportada e valide o `Stogy.app`.
+
+```sh
+codesign --verify --strict Stogy.app
+codesign -dv --verbose=4 Stogy.app
+xcrun stapler validate Stogy.app
+syspolicy_check distribution Stogy.app
+```
+
+A conferência deve mostrar a autoridade **Developer ID Application**, o `TeamIdentifier` da equipe e o ticket validado pelo `stapler`. O `syspolicy_check` faz a verificação local de distribuição. [Como a Apple anexa o ticket](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
+
+### Testar em outro Mac
+
+Com as verificações passando, crie o ZIP a partir do app exportado, na mesma pasta.
+
+```sh
+ditto -c -k --keepParent Stogy.app Stogy-0.8.0-macOS.zip
+```
+
+Compartilhe o ZIP por um canal privado com o testador. No outro Mac, com macOS 26.6 ou posterior, baixe e extraia o ZIP, mova o app para **Aplicativos** e abra pelo Finder. Confira o lançamento pelo Gatekeeper, o ícone na barra de menus e o atalho **⌃⌥Espaço**. Cadastre uma pasta temporária com arquivos fictícios, encontre um deles com **⌘F**, use **Mostrar no Finder**, reabra o Stogy para verificar a persistência e remova a autorização para confirmar que a pasta sai da busca. Registre a versão do macOS, a arquitetura e os resultados no roadmap.
 
 ## Build e testes do launcher
 

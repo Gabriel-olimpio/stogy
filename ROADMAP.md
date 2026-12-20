@@ -11,7 +11,7 @@ O Stogy é um organizador de arquivos local-first para macOS. Cada versão abaix
 | v0.5 · AI Integration | Interpretador estruturado com Foundation Models. Medir precisão e latência com pelo menos 20 pedidos rotulados, incluindo ambiguidades e pedidos inválidos | Concluída |
 | v0.6 · History & Undo | Histórico local e desfazer as operações suportadas | Em desenvolvimento |
 | v0.7 · Voice & Advanced Search | Entrada por voz e busca avançada dentro do escopo autorizado | Validada no Mac |
-| v0.8 · Private Beta | Teste em Macs reais, auditoria de permissões e distribuição restrita | Em preparação |
+| v0.8 · Private Beta | Validação local e preparação para distribuição restrita | Desenvolvimento local |
 | v1.0 · Public Release | CI, assinatura, desempenho e validação para distribuição pública | Planejada |
 
 ## Incrementos da v0.2
@@ -82,6 +82,17 @@ O Stogy é um organizador de arquivos local-first para macOS. Cada versão abaix
 - A revisão identificou nove cópias locais `2.swift` com conteúdo idêntico a revisões anteriores do Git. Como o Xcode e o SwiftPM descobrem fontes nas pastas do projeto, essas cópias causavam declarações duplicadas. Os arquivos foram arquivados fora do checkout. A suíte do StogyCore voltou a passar no checkout com 71 testes.
 - O archive Release local foi identificado como Stogy 0.8.0, build 1, com binário para Apple Silicon e Intel e macOS mínimo 26.6. A assinatura ad hoc foi verificada com Hardened Runtime. O app tem apenas App Sandbox, acesso de leitura e escrita a Downloads e às pastas escolhidas, e bookmarks com escopo do app.
 - A revisão das operações conferiu a exigência de aprovação, a revalidação entre prévia e execução e a proteção de nomes ocupados no núcleo. Os testes do painel e do histórico passaram contra o StogyCore de Release com arquivos fictícios e Lixo simulado. A prova com App Sandbox confirmou a busca autorizada e o bloqueio após revogação.
-- Distribuição restrita pendente de assinatura Developer ID e notarização. Os testes rodaram no Mac Apple Silicon disponível. O archive inclui Intel e ainda precisa de validação em um Mac Intel compatível.
+- O desenvolvimento segue no Mac Apple Silicon disponível, com o código-fonte versionado no GitHub. A distribuição assinada e a validação em outro Mac foram adiadas. O archive inclui um binário Intel que ainda precisa ser validado em hardware compatível.
+
+### Preparação da assinatura para distribuição
+
+- Xcode 27.2 e `notarytool` 1.1.4 estavam disponíveis. O archive 0.8.0 (1) teve a assinatura local verificada antes e depois de gerar e extrair um ZIP de teste. Foram conferidos binário universal, Hardened Runtime, App Sandbox e macOS mínimo 26.6.
+- O Mac apresentou zero identidades locais **Developer ID Application**. O `syspolicy_check distribution` apontou assinatura ad hoc e ausência de ticket. A assinatura de distribuição, o envio à Apple e a instalação em outro Mac seguem pendentes. O [roteiro da beta](README.md#assinar-e-notarizar-a-beta-no-xcode) cobre a configuração e a verificação seguinte.
+
+### Checklist para lançar a v1.0 no GitHub
+
+- [ ] Ajustar a versão do app para `1.0.0` e identificar o commit exato usado para gerar o binário validado.
+- [ ] Criar a tag anotada `v1.0.0` nesse commit e enviar a tag ao repositório.
+- [ ] Abrir um rascunho de release para `v1.0.0`, anexar o ZIP assinado e notarizado, revisar as notas e publicar após validar o pacote de distribuição. [Releases do Stogy](https://github.com/Gabriel-olimpio/stogy/releases) · [Guia de releases do GitHub](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
 
 O [plano anterior](tasks/plan.md) e seu [checklist](tasks/todo.md) registram o protótipo macOS preservado no repositório.
