@@ -31,6 +31,10 @@ struct OperationHistorySmoke {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let bookmarks = FolderBookmarkStore(directory: root.appending(path: "Bookmarks"))
+        let grants = FolderBookmarkStore(directory: root.appending(path: "SourceAccess"))
+        let access = DownloadsAccess(directory: downloads, bookmarks: grants)
+        try access.authorize(downloads)
+        let grantID = try grants.savedFolders().first!.id
         let simulateTrash: @Sendable (TrashPlan, Bool) throws -> TrashResult = { plan, approved in
             try trashFileRecordingReceipt(plan, approved: approved) { staged in
                 let target = simulatedTrash.appending(path: staged.lastPathComponent)
@@ -42,8 +46,9 @@ struct OperationHistorySmoke {
             try simulateTrash(plan, approved).destination
         }
         let history = OperationHistory(fileURL: storeURL, bookmarks: bookmarks, defaults: defaults,
-                                       downloadsDirectory: downloads, sendToTrash: simulateUndoCopy)
-        let picker = FolderPicker(defaults: defaults, bookmarks: bookmarks, history: history, sendToTrash: simulateTrash)
+                                       downloadsAccess: access, sendToTrash: simulateUndoCopy)
+        let picker = FolderPicker(defaults: defaults, bookmarks: bookmarks, downloadsAccess: access,
+                                  history: history, sendToTrash: simulateTrash)
         picker.register(destination, replacing: nil)
         precondition(picker.settingsError == nil)
         await wait(picker, "destino cadastrado") { !picker.loading }
@@ -54,15 +59,25 @@ struct OperationHistorySmoke {
         }
 
         picker.screen = .destinations
-        picker.resolveCommand(#"renomeie "renomear.txt" para "renomeado.txt""#, from: downloads)
+        picker.resolveCommand(#"renomeie "renomear.txt" para "renomeado.txt""#)
         await wait(picker, "prévia de renomeação") { if case .ready = picker.transferReview { return true }; return false }
         try check(entries().isEmpty)
         picker.cancelReview()
         picker.confirmReview()
         try check(entries().isEmpty)
 
+        picker.resolveCommand("renomeie falha.txt para bloqueado.txt")
+        await wait(picker, "prévia antes da revogação") { if case .ready = picker.transferReview { return true }; return false }
+        try grants.remove(grantID)
+        picker.confirmReview()
+        await wait(picker, "revogação de Downloads") { if case .failed = picker.transferReview { return true }; return false }
+        try check(entries().isEmpty && Data(contentsOf: downloads.appending(path: "falha.txt")) == contents)
+        precondition(!files.fileExists(atPath: downloads.appending(path: "bloqueado.txt").path))
+        picker.cancelReview()
+        try access.authorize(downloads)
+
         let occupied = downloads.appending(path: "ocupado.txt")
-        picker.resolveCommand(#"renomeie "falha.txt" para "ocupado.txt""#, from: downloads)
+        picker.resolveCommand(#"renomeie "falha.txt" para "ocupado.txt""#)
         await wait(picker, "prévia antes da colisão") { if case .ready = picker.transferReview { return true }; return false }
         let otherContents = Data("outro arquivo fictício".utf8)
         try otherContents.write(to: occupied, options: .withoutOverwriting)
@@ -81,7 +96,7 @@ struct OperationHistorySmoke {
         ]
         for (index, item) in cases.enumerated() {
             let (command, action, source, target) = item
-            picker.resolveCommand(command, from: downloads)
+            picker.resolveCommand(command)
             await wait(picker, "prévia de \(action)") { if case .ready = picker.transferReview { return true }; return false }
             try check(entries().count == index)
             if action == .trash {
@@ -102,7 +117,7 @@ struct OperationHistorySmoke {
         }
 
         let reopenedHistory = OperationHistory(fileURL: storeURL, bookmarks: bookmarks, defaults: defaults,
-                                               downloadsDirectory: downloads, sendToTrash: simulateUndoCopy)
+                                               downloadsAccess: access, sendToTrash: simulateUndoCopy)
         let reopened = try reopenedHistory.open()
         let persisted = try reopened.mainContext.fetch(
             FetchDescriptor(sortBy: [SortDescriptor(\OperationHistoryEntry.completedAt, order: .reverse)])
@@ -125,6 +140,13 @@ struct OperationHistorySmoke {
         } catch MoveError.approvalRequired {
         }
         precondition(files.fileExists(atPath: source.path) && !files.fileExists(atPath: target.path))
+        try grants.remove(grantID)
+        do {
+            try await reopenedHistory.undo(preview, for: moved, approved: true)
+            preconditionFailure("Desfazer executou sem autorização para Downloads.")
+        } catch DownloadsAccess.Failure.unavailable {}
+        precondition(moved.canUndo && !files.fileExists(atPath: target.path))
+        try access.authorize(downloads)
         let baseID = picker.bases[0].id
         try bookmarks.remove(baseID)
         do {

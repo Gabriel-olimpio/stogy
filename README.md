@@ -47,6 +47,10 @@ Use **⌘F** ou clique em **Pastas autorizadas**. Digite parte do nome ou da ext
 
 ### Organizar um arquivo de Downloads
 
+Na versão em desenvolvimento, na primeira abertura do launcher, pressione **Enter** em **Autorizar Downloads** e selecione a pasta Downloads deste Mac. O Stogy salva essa autorização separadamente das pastas de destino. Cancele para continuar usando **Pastas autorizadas** sem liberar Downloads.
+
+Nas próximas aberturas, o Stogy reutiliza a autorização enquanto ela for válida. Se a pasta mudar ou o acesso for perdido, abra novamente o painel e selecione Downloads. Se o macOS continuar bloqueando o acesso, confira **Ajustes do Sistema → Privacidade e Segurança → Arquivos e Pastas**.
+
 Para mover manualmente, filtre os arquivos no campo principal, escolha um com **Enter** e selecione uma pasta autorizada. Na prévia v0.8.0, os comandos escritos usam nomes completos entre aspas.
 
 Na versão em desenvolvimento, digite o nome completo, o nome sem a última extensão ou um trecho do nome do arquivo. As aspas são opcionais, mesmo com espaços. Se um nome tiver a palavra `para`, coloque esse nome entre aspas.
@@ -70,7 +74,7 @@ Digite um pedido como `Quero guardar Receita.pdf na pasta Bolos.` e pressione **
 
 Abra **Histórico…** no menu do Stogy e expanda uma operação para ver seus caminhos. Quando o registro contém os dados de revalidação, você pode devolver um arquivo movido, enviar somente a cópia ao Lixo, restaurar o nome de um arquivo ou recuperar um item do Lixo. Cada ação tem sua própria prévia e confirmação. Se o arquivo tiver mudado ou o destino estiver ocupado, a restauração pode ser bloqueada.
 
-O App Sandbox limita o acesso do app a Downloads e às pastas escolhidas no seletor do macOS. As autorizações e o histórico ficam no contêiner local do Stogy.
+Na versão em desenvolvimento, Downloads também precisa ser escolhida no seletor do macOS. O App Sandbox limita o acesso às pastas autorizadas. As autorizações e o histórico ficam no contêiner local do Stogy.
 
 ## Desenvolvimento
 
@@ -102,7 +106,8 @@ xcodebuild -project Stogy.xcodeproj -scheme Stogy -destination 'platform=macOS' 
   -configuration Debug -derivedDataPath "$stogy_build" build
 stogy_products="$stogy_build/Build/Products/Debug"
 
-xcrun swiftc -swift-version 6 Stogy/Download.swift Tests/DownloadsSmoke.swift \
+xcrun swiftc -swift-version 6 -I "$stogy_products" "$stogy_products/StogyCore.o" \
+  Stogy/Download.swift Tests/DownloadsSmoke.swift \
   -o "$stogy_build/DownloadsSmoke" && "$stogy_build/DownloadsSmoke"
 xcrun swiftc -swift-version 6 -I "$stogy_products" "$stogy_products/StogyCore.o" \
   Stogy/DestinationFolder.swift Tests/DestinationsSmoke.swift \

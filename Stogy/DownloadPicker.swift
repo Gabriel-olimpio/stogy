@@ -5,6 +5,7 @@ import SwiftUI
 final class DownloadPicker: ObservableObject {
     @Published private(set) var matches: [Download] = []
     @Published private(set) var message = "Carregando Downloads…"
+    @Published private(set) var needsAuthorization = false
     @Published var highlighted: URL?
     @Published var chosen: Download?
 
@@ -12,16 +13,32 @@ final class DownloadPicker: ObservableObject {
     private(set) var query = ""
     private var loadTask: Task<Void, Never>?
 
-    func reload(from directory: URL?) {
+    func authorize(_ folder: URL, using access: DownloadsAccess) {
+        do {
+            try access.authorize(folder)
+            reload(using: access, preservingQuery: true)
+        } catch let error as DownloadsAccess.Failure {
+            message = error.localizedDescription
+        } catch {
+            message = "Não foi possível salvar o acesso. Selecione Downloads novamente."
+        }
+    }
+
+    func reload(using access: DownloadsAccess, preservingQuery: Bool = false) {
         loadTask?.cancel()
         downloads = []
         matches = []
         highlighted = nil
         chosen = nil
-        query = ""
+        if !preservingQuery { query = "" }
+        needsAuthorization = false
         message = "Carregando Downloads…"
 
-        let listing = Task.detached(priority: .userInitiated) { try Download.list(in: directory) }
+        let listing = Task.detached(priority: .userInitiated) {
+            let directory = try access.openScope()
+            defer { directory.stopAccessingSecurityScopedResource() }
+            return try Download.list(in: directory)
+        }
         loadTask = Task {
             let result = await withTaskCancellationHandler {
                 await listing.result
@@ -36,8 +53,9 @@ final class DownloadPicker: ObservableObject {
                 message = files.isEmpty ? "A pasta Downloads está vazia." : "Nenhum arquivo corresponde à busca."
                 updateMatches()
             case .failure(let error):
-                message = Download.isAccessDenied(error)
-                    ? "Sem acesso à pasta Downloads."
+                needsAuthorization = error is DownloadsAccess.Failure || Download.isAccessDenied(error)
+                message = needsAuthorization
+                    ? "Selecione Downloads no macOS. O Stogy vai guardar o acesso para as próximas vezes."
                     : "Não foi possível carregar Downloads."
             }
         }

@@ -15,7 +15,6 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
     private var hasMarkedText: Bool {
         (searchField.currentEditor() as? NSTextView)?.hasMarkedText() == true
     }
-    private let downloadsDirectory: URL?
     private let revealFile: @Sendable (URL) -> Void
     private var screenBeforeSettings: FolderPicker.Screen = .downloads
     private var openedSettingsDirectly = false
@@ -35,10 +34,9 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
     override var canBecomeKey: Bool { true }
 
     init(
-        downloadsDirectory: URL? = nil, folderPicker: FolderPicker = FolderPicker(),
+        folderPicker: FolderPicker = FolderPicker(),
         revealFile: @escaping @Sendable (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
     ) {
-        self.downloadsDirectory = downloadsDirectory
         self.folderPicker = folderPicker
         self.revealFile = revealFile
         super.init(
@@ -80,7 +78,7 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
     func show() {
         guard folderDialog == nil, conflictAlert == nil else { return }
         if !isVisible, !folderPicker.moving {
-            picker.reload(from: downloadsDirectory)
+            picker.reload(using: folderPicker.downloadsAccess)
             setScreen(.downloads)
             center()
         }
@@ -219,29 +217,33 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
         guard folderPicker.screen == .downloads, folderPicker.transferReview == nil, !folderPicker.moving,
               !hasMarkedText else { return }
         let text = searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty, !picker.needsAuthorization else { return }
         picker.search(for: text)
         setScreen(.destinations)
         makeFirstResponder(nil)
-        folderPicker.interpretCommand(text, from: downloadsDirectory)
+        folderPicker.interpretCommand(text)
     }
 
     private func advanceSelection() {
         guard !folderPicker.moving else { return }
         if folderPicker.isChoosingCandidate {
-            folderPicker.reviewCandidate(from: downloadsDirectory)
+            folderPicker.reviewCandidate()
             return
         }
         guard folderPicker.transferReview == nil else { return }
         switch folderPicker.screen {
         case .downloads:
             guard !hasMarkedText else { return }
+            if picker.needsAuthorization {
+                chooseDownloads()
+                return
+            }
             let text = searchField.stringValue
             if FileCommand.action(in: text) != nil {
                 picker.search(for: text)
                 setScreen(.destinations)
                 makeFirstResponder(nil)
-                folderPicker.resolveCommand(text, from: downloadsDirectory)
+                folderPicker.resolveCommand(text)
                 return
             }
             picker.confirmSelection()
@@ -257,7 +259,7 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
             folderPicker.confirmSelection()
             guard folderPicker.chosen != nil else { return }
             makeFirstResponder(nil)
-            folderPicker.reviewMove(download, from: downloadsDirectory)
+            folderPicker.reviewMove(download)
         case .settings:
             break
         }
@@ -288,6 +290,9 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
             setScreen(.downloads)
         case .destinations:
             if folderPicker.commandText != nil {
+                if case .failed = folderPicker.transferReview {
+                    picker.reload(using: folderPicker.downloadsAccess, preservingQuery: true)
+                }
                 setScreen(.downloads)
             } else if folderPicker.chosen != nil {
                 folderPicker.cancelReview()
@@ -299,7 +304,7 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
             }
         case .settings:
             if openedSettingsDirectly {
-                picker.reload(from: downloadsDirectory)
+                picker.reload(using: folderPicker.downloadsAccess)
                 openedSettingsDirectly = false
             }
             setScreen(screenBeforeSettings)
@@ -523,10 +528,24 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
         if isVisible { makeFirstResponder(searchField) }
     }
 
+    private func chooseDownloads() {
+        let access = folderPicker.downloadsAccess
+        chooseDirectory(title: "Autorizar Downloads", initial: access.directory) { [weak self] url in
+            self?.picker.authorize(url, using: access)
+        }
+    }
+
     private func chooseFolder(replacing id: UUID?) {
+        chooseDirectory(title: id == nil ? "Adicionar pasta-base" : "Recadastrar pasta-base") { [weak self] url in
+            self?.folderPicker.register(url, replacing: id)
+        }
+    }
+
+    private func chooseDirectory(title: String, initial: URL? = nil, onSelect: @escaping (URL) -> Void) {
         guard folderDialog == nil, conflictAlert == nil else { return }
         let dialog = NSOpenPanel()
-        dialog.title = id == nil ? "Adicionar pasta-base" : "Recadastrar pasta-base"
+        dialog.title = title
+        dialog.directoryURL = initial
         dialog.prompt = "Selecionar pasta"
         dialog.canChooseFiles = false
         dialog.canChooseDirectories = true
@@ -537,9 +556,10 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
         dialog.beginSheetModal(for: self) { [weak self] response in
             if response == .OK, let url = dialog.url {
                 defer { url.stopAccessingSecurityScopedResource() }
-                self?.folderPicker.register(url, replacing: id)
+                onSelect(url)
             }
             self?.folderDialog = nil
+            if let self, self.folderPicker.screen == .downloads { self.makeFirstResponder(self.searchField) }
         }
     }
 }
@@ -677,7 +697,9 @@ private struct SearchContent: View {
             LauncherStatus(title: "Operação interrompida", detail: message,
                            symbol: "exclamationmark.triangle", tone: .destructive)
         case nil:
-            if folderPicker.screen == .downloads, let action = FileCommand.action(in: picker.query) {
+            if folderPicker.screen == .downloads, picker.needsAuthorization {
+                LauncherStatus(title: "Autorize o acesso a Downloads", detail: picker.message, symbol: "folder.badge.plus")
+            } else if folderPicker.screen == .downloads, let action = FileCommand.action(in: picker.query) {
                 LauncherStatus(title: "Formato do comando", detail: "\(action.example)\nAspas opcionais",
                                symbol: action.launcherSymbol)
             } else if folderPicker.screen == .downloads {
@@ -706,17 +728,24 @@ private struct SearchContent: View {
                 .keyboardShortcut(",", modifiers: .command)
                 .buttonStyle(LauncherButtonStyle())
                 Spacer()
-                Button(action: interpret) {
-                    Label("Interpretar pedido", systemImage: "sparkles")
+                if picker.needsAuthorization {
+                    Button("Autorizar Downloads ↵", action: advance)
+                        .buttonStyle(LauncherButtonStyle(kind: .primary))
+                        .accessibilityLabel("Autorizar Downloads")
+                        .accessibilityHint("Pressione Enter para escolher a pasta no macOS")
+                } else {
+                    Button(action: interpret) {
+                        Label("Interpretar pedido", systemImage: "sparkles")
+                    }
+                    .buttonStyle(LauncherButtonStyle())
+                    .help("Interpretar um pedido sobre um arquivo (⌥Enter)")
+                    .accessibilityHint("Pressione Option e Enter para interpretar")
+                    .disabled(picker.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    let isCommand = FileCommand.action(in: picker.query) != nil
+                    Button(isCommand ? "Revisar comando" : "Selecionar arquivo", action: advance)
+                        .buttonStyle(LauncherButtonStyle(kind: .primary))
+                        .disabled(!isCommand && picker.highlighted == nil)
                 }
-                .buttonStyle(LauncherButtonStyle())
-                .help("Interpretar um pedido sobre um arquivo (⌥Enter)")
-                .accessibilityHint("Pressione Option e Enter para interpretar")
-                .disabled(picker.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                let isCommand = FileCommand.action(in: picker.query) != nil
-                Button(isCommand ? "Revisar comando" : "Selecionar arquivo", action: advance)
-                    .buttonStyle(LauncherButtonStyle(kind: .primary))
-                    .disabled(!isCommand && picker.highlighted == nil)
             } else if folderPicker.screen == .authorizedFiles {
                 Button("Voltar", action: goBack)
                     .buttonStyle(LauncherButtonStyle())

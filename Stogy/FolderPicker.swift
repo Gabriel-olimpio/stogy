@@ -105,12 +105,12 @@ final class FolderPicker: ObservableObject {
         }
     }
 
-    func reviewMove(_ download: Download, from downloadsDirectory: URL?) {
+    func reviewMove(_ download: Download) {
         guard screen == .destinations, transferReview == nil, !loading, !moving, let folder = chosen else { return }
-        prepareReview(download, in: folder, from: downloadsDirectory, action: .move)
+        prepareReview(download, in: folder, action: .move)
     }
 
-    func interpretCommand(_ text: String, from downloadsDirectory: URL?) {
+    func interpretCommand(_ text: String) {
         guard beginCommand(text) else { return }
         transferReview = .interpreting
         let interpretTransfer = self.interpretTransfer
@@ -118,7 +118,7 @@ final class FolderPicker: ObservableObject {
             do {
                 let command = try await interpretTransfer(text)
                 try Task.checkCancellation()
-                self?.resolve(command, from: downloadsDirectory)
+                self?.resolve(command)
             } catch {
                 guard !Task.isCancelled else { return }
                 let message = (error as? NaturalTransferError)?.localizedDescription
@@ -128,11 +128,11 @@ final class FolderPicker: ObservableObject {
         }
     }
 
-    func resolveCommand(_ text: String, from downloadsDirectory: URL?) {
+    func resolveCommand(_ text: String) {
         guard beginCommand(text) else { return }
         do {
             let command = try FileCommand(parsing: text)
-            resolve(command, from: downloadsDirectory)
+            resolve(command)
         } catch FileCommand.ParseError.invalidName {
             transferReview = .failed("Use o nome do arquivo e da pasta, sem caminhos.")
         } catch {
@@ -151,16 +151,18 @@ final class FolderPicker: ObservableObject {
         return true
     }
 
-    private func resolve(_ command: FileCommand, from downloadsDirectory: URL?, selectedFile: Download? = nil) {
+    private func resolve(_ command: FileCommand, selectedFile: Download? = nil) {
         highlighted = nil
         transferReview = .resolvingCommand(command.action)
         let bases = self.bases
-        let work = Task.detached(priority: .userInitiated) { () throws -> CommandResolution in
+        let work = Task.detached(priority: .userInitiated) { [downloadsAccess] () throws -> CommandResolution in
+            let sourceRoot = try downloadsAccess.openScope()
+            defer { sourceRoot.stopAccessingSecurityScopedResource() }
             let file: Download
             if let selectedFile {
                 file = selectedFile
             } else {
-                let downloads = try Download.list(in: downloadsDirectory)
+                let downloads = try Download.list(in: sourceRoot)
                 switch matchSourceFile(command.filename, in: downloads, by: \.name) {
                 case .missing: throw CommandLookupError.missingFile
                 case .choices(let files): return .sources(files)
@@ -170,10 +172,8 @@ final class FolderPicker: ObservableObject {
             try Task.checkCancellation()
             switch command.action {
             case .rename:
-                let sourceRoot = try Download.directory(downloadsDirectory)
                 return .review(.rename(try prepareRename(from: file.url, toName: command.targetName, within: sourceRoot)))
             case .trash:
-                let sourceRoot = try Download.directory(downloadsDirectory)
                 return .review(.trash(try prepareTrash(from: file.url, within: sourceRoot)))
             case .move, .copy:
                 break
@@ -194,7 +194,7 @@ final class FolderPicker: ObservableObject {
             case .success(.destinations(let file, let destinations, let unavailable)):
                 self.unavailable = unavailable
                 if destinations.count == 1, let folder = destinations.first {
-                    prepareReview(file, in: folder, from: downloadsDirectory, action: command.action)
+                    prepareReview(file, in: folder, action: command.action)
                 } else {
                     matches = destinations
                     transferReview = .choosingDestination(name: command.targetName, source: file, action: command.action)
@@ -206,15 +206,15 @@ final class FolderPicker: ObservableObject {
         }
     }
 
-    func reviewCandidate(from downloadsDirectory: URL?) {
+    func reviewCandidate() {
         guard let highlighted else { return }
         switch transferReview {
         case .choosingSource(let command, let files):
             guard let file = files.first(where: { $0.url.path == highlighted }) else { return }
-            resolve(command, from: downloadsDirectory, selectedFile: file)
+            resolve(command, selectedFile: file)
         case .choosingDestination(_, let source, let action):
             guard let folder = matches.first(where: { $0.id == highlighted }) else { return }
-            prepareReview(source, in: folder, from: downloadsDirectory, action: action)
+            prepareReview(source, in: folder, action: action)
         default: return
         }
     }
@@ -226,7 +226,7 @@ final class FolderPicker: ObservableObject {
     }
 
     private func prepareReview(
-        _ download: Download, in folder: DestinationFolder, from downloadsDirectory: URL?, action: FileCommand.Action
+        _ download: Download, in folder: DestinationFolder, action: FileCommand.Action
     ) {
         chosen = folder
         guard let base = bases.first(where: { $0.id == folder.baseID }), base.allowsWriting else {
@@ -234,9 +234,10 @@ final class FolderPicker: ObservableObject {
             return
         }
         transferReview = .preparing
-        let work = Task.detached(priority: .userInitiated) {
+        let work = Task.detached(priority: .userInitiated) { [downloadsAccess] in
             try Task.checkCancellation()
-            let sourceRoot = try Download.directory(downloadsDirectory)
+            let sourceRoot = try downloadsAccess.openScope()
+            defer { sourceRoot.stopAccessingSecurityScopedResource() }
             let destinationRoot = try base.openScope()
             defer { destinationRoot.stopAccessingSecurityScopedResource() }
             switch action {
@@ -271,7 +272,14 @@ final class FolderPicker: ObservableObject {
         transferReview = .executing(plan.action)
         let bases = self.bases
         let sendToTrash = self.sendToTrash
-        runFileOperation({ try plan.execute(using: bases, sendToTrash: sendToTrash) }) { result in
+        runFileOperation({ [downloadsAccess] in
+            let root = try downloadsAccess.openScope()
+            defer { root.stopAccessingSecurityScopedResource() }
+            guard plan.paths.source.deletingLastPathComponent().path == root.path else {
+                throw DownloadsAccess.Failure.unavailable
+            }
+            return try plan.execute(using: bases, sendToTrash: sendToTrash)
+        }) { result in
             switch result {
             case .success(let completed):
                 self.history?.record(action: plan.action, source: plan.paths.source,
@@ -293,6 +301,8 @@ final class FolderPicker: ObservableObject {
 
     private static func transferMessage(for error: any Error, action: FileCommand.Action, fallback: String) -> String {
         switch error {
+        case let failure as DownloadsAccess.Failure:
+            failure.localizedDescription
         case CommandLookupError.missingFile:
             "Arquivo não encontrado em Downloads. Tente outro trecho do nome ou confira a pasta de origem."
         case CommandLookupError.missingDestination:
@@ -388,6 +398,7 @@ final class FolderPicker: ObservableObject {
 
     private(set) var query = ""
     private let defaults: UserDefaults
+    let downloadsAccess: DownloadsAccess
     private let bookmarks: FolderBookmarkStore
     private let history: OperationHistory?
     private let sendToTrash: @Sendable (TrashPlan, Bool) throws -> TrashResult
@@ -399,11 +410,13 @@ final class FolderPicker: ObservableObject {
     init(
         defaults: UserDefaults = .standard,
         bookmarks: FolderBookmarkStore = .stogy,
+        downloadsAccess: DownloadsAccess = .standard,
         history: OperationHistory? = nil,
         interpretTransfer: @escaping @Sendable (String) async throws -> FileCommand = NaturalTransferInterpreter.interpret,
         sendToTrash: @escaping @Sendable (TrashPlan, Bool) throws -> TrashResult = StogyCore.trashFileRecordingReceipt
     ) {
         self.defaults = defaults
+        self.downloadsAccess = downloadsAccess
         self.bookmarks = bookmarks
         self.history = history
         self.sendToTrash = sendToTrash

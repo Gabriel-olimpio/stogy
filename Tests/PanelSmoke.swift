@@ -12,6 +12,7 @@ struct PanelSmoke {
             do {
                 try await checkMoveSelection()
                 if !CommandLine.arguments.contains("--move-only") {
+                    try await checkDownloadsAccess()
                     try await checkPanel()
                     try await checkCommandResolution()
                     try await checkDictatedCommand()
@@ -28,10 +29,75 @@ struct PanelSmoke {
         app.run()
     }
 
+    private static func authorizedDownloads(_ directory: URL) throws -> DownloadsAccess {
+        let access = DownloadsAccess(directory: directory,
+            bookmarks: FolderBookmarkStore(directory: directory.appending(path: ".TestAccess")))
+        try access.authorize(directory)
+        return access
+    }
+
+    @MainActor
+    static func waitForListing(in panel: SearchPanel) async throws {
+        let deadline = ContinuousClock.now + .seconds(4)
+        while !panel.picker.needsAuthorization && panel.picker.matches.isEmpty && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        precondition(panel.picker.needsAuthorization || !panel.picker.matches.isEmpty, "Listagem não terminou")
+    }
+
+    @MainActor
+    static func checkDownloadsAccess() async throws {
+        let files = FileManager.default
+        let root = files.homeDirectoryForCurrentUser.appending(path: "StogyAccessTest-\(UUID())")
+        let downloads = root.appending(path: "Downloads")
+        try files.createDirectory(at: downloads, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: root) }
+        let note = downloads.appending(path: "Nota.txt")
+        try Data("teste".utf8).write(to: note)
+        let store = FolderBookmarkStore(directory: root.appending(path: "Grants"))
+        let access = DownloadsAccess(directory: downloads, bookmarks: store)
+        let panel = SearchPanel(folderPicker: FolderPicker(
+            bookmarks: FolderBookmarkStore(directory: root.appending(path: "Destinations")), downloadsAccess: access
+        ))
+        defer { panel.orderOut(nil) }
+
+        panel.show()
+        try await waitForListing(in: panel)
+        precondition(panel.picker.needsAuthorization && panel.attachedSheet == nil)
+        press("n", keyCode: 45, in: panel)
+        press("\r", keyCode: 36, in: panel)
+        let sheet = try await waitForSheet(in: panel)
+        guard let dialog = sheet as? NSOpenPanel else { fatalError("Faltou o seletor nativo") }
+        dialog.cancel(nil)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while panel.attachedSheet != nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let saved = try store.savedFolders()
+        precondition(saved.isEmpty && panel.picker.needsAuthorization && panel.picker.query == "n")
+        panel.picker.authorize(root, using: access)
+        precondition(panel.picker.needsAuthorization && panel.picker.message.contains("Selecione"))
+        panel.picker.authorize(downloads, using: access)
+        try await waitForListing(in: panel)
+        precondition(panel.picker.query == "n", "Filtro perdido após autorização")
+        precondition(panel.picker.matches.map(\.name) == ["Nota.txt"], "Falha na listagem: \(panel.picker.message)")
+        panel.orderOut(nil)
+        panel.show()
+        try await waitForListing(in: panel)
+        precondition(panel.picker.matches.map(\.name) == ["Nota.txt"] && panel.attachedSheet == nil)
+        let records = try store.savedFolders()
+        try store.remove(records[0].id)
+        panel.orderOut(nil)
+        panel.show()
+        try await waitForListing(in: panel)
+        precondition(panel.picker.needsAuthorization && panel.picker.matches.isEmpty && panel.attachedSheet == nil)
+        print("Downloads: seletor, cancelamento, autorização, filtro preservado, reabertura e revogação OK")
+    }
+
     @MainActor
     static func checkPanel() async throws {
         let files = FileManager.default
-        let folder = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let folder = files.homeDirectoryForCurrentUser.appending(path: "StogyAccessTest-\(UUID())")
         try files.createDirectory(at: folder, withIntermediateDirectories: false)
         defer { try? files.removeItem(at: folder) }
         try Data().write(to: folder.appendingPathComponent("Relatório.pdf"))
@@ -40,16 +106,14 @@ struct PanelSmoke {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let bookmarks = FolderBookmarkStore(directory: folder.appendingPathComponent("Bookmarks"))
-        let folderPicker = FolderPicker(defaults: defaults, bookmarks: bookmarks, interpretTransfer: { text in
+        let folderPicker = FolderPicker(defaults: defaults, bookmarks: bookmarks,
+                                        downloadsAccess: try authorizedDownloads(folder), interpretTransfer: { text in
             if text == "Modelo indisponível" { throw NaturalTransferError.unavailable }
             // Simulate an interpreter that returns a result even after being canceled.
             try? await Task.sleep(for: .milliseconds(100))
             return try FileCommand(action: .rename, filename: "Relatório.pdf", targetName: "Relatório final.pdf")
         })
-        guard let canonicalPath = realpath(folder.path, nil) else { throw POSIXError(.ENOENT) }
-        defer { free(canonicalPath) }
-        let source = URL(fileURLWithPath: String(cString: canonicalPath), isDirectory: true)
-        let panel = SearchPanel(downloadsDirectory: source, folderPicker: folderPicker)
+        let panel = SearchPanel(folderPicker: folderPicker)
 
         for cycle in 1...2 {
             if cycle == 2 {
@@ -64,10 +128,7 @@ struct PanelSmoke {
             }
             precondition(editor.string.isEmpty)
             let expectedCount = cycle + 1
-            let deadline = Date().addingTimeInterval(2)
-            while panel.picker.matches.count != expectedCount && Date() < deadline {
-                try await Task.sleep(for: .milliseconds(10))
-            }
+            try await waitForListing(in: panel)
             let matches = panel.picker.matches
             precondition(matches.count == expectedCount)
             precondition(panel.picker.highlighted == matches[0].id)
@@ -103,6 +164,7 @@ struct PanelSmoke {
             print("Ciclo \(cycle): foco, filtro, setas, Enter e Esc OK")
         }
         panel.show()
+        try await waitForListing(in: panel)
         let initialSize = panel.frame.size
         guard let editor = panel.firstResponder as? NSTextView else {
             fatalError("Campo sem foco antes da revisão")
@@ -125,13 +187,18 @@ struct PanelSmoke {
         print("Prévia de renomeação preservou o tamanho do painel")
 
         panel.show()
+        try await waitForListing(in: panel)
         guard let requestEditor = panel.firstResponder as? NSTextView else {
             fatalError("Campo sem foco antes da interpretação")
         }
         let request = "Quero mudar o nome de Relatório.pdf para Relatório final.pdf."
         requestEditor.insertText(request, replacementRange: NSRange(location: 0, length: 0))
         press("\r", keyCode: 36, in: panel, modifiers: .option)
+        // Let AppKit process the screen change before the next simulated keystroke.
+        await Task.yield()
+        panel.contentView?.layoutSubtreeIfNeeded()
         guard case .interpreting = folderPicker.transferReview else { fatalError("Interpretação não iniciada") }
+        precondition(panel.picker.query == request)
         press("\r", keyCode: 36, in: panel, modifiers: .command)
         press("\u{1b}", keyCode: 53, in: panel)
         try await Task.sleep(for: .milliseconds(150))
@@ -139,7 +206,7 @@ struct PanelSmoke {
         guard let editedRequest = panel.firstResponder as? NSTextView else {
             fatalError("Campo sem foco ao cancelar a interpretação")
         }
-        precondition(editedRequest.string == request)
+        precondition(editedRequest.string == request, "Pedido mudou durante o cancelamento")
         press("\r", keyCode: 36, in: panel, modifiers: .option)
         let renameDeadline = Date().addingTimeInterval(2)
         while Date() < renameDeadline {
@@ -150,7 +217,7 @@ struct PanelSmoke {
             fatalError("Prévia da renomeação em linguagem natural indisponível")
         }
         precondition(rename.action == .rename && rename.paths.source.lastPathComponent == "Relatório.pdf")
-        let finalName = source.appendingPathComponent("Relatório final.pdf")
+        let finalName = folder.appendingPathComponent("Relatório final.pdf")
         precondition(rename.paths.destination?.path == finalName.path)
         press("\r", keyCode: 36, in: panel)
         precondition(!files.fileExists(atPath: finalName.path))
@@ -171,7 +238,7 @@ struct PanelSmoke {
         precondition(message.contains("comandos dos exemplos"))
         press("\u{1b}", keyCode: 53, in: panel)
         press("\u{1b}", keyCode: 53, in: panel)
-        precondition(files.fileExists(atPath: source.appendingPathComponent("Relatório.pdf").path))
+        precondition(files.fileExists(atPath: folder.appendingPathComponent("Relatório.pdf").path))
         print("Prévia de renomeação em linguagem natural, cancelamento e fallback OK")
     }
 
@@ -201,14 +268,15 @@ struct PanelSmoke {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let bookmarks = FolderBookmarkStore(directory: fixture.appending(path: "Bookmarks"))
-        let picker = FolderPicker(defaults: defaults, bookmarks: bookmarks, interpretTransfer: { request in
+        let picker = FolderPicker(defaults: defaults, bookmarks: bookmarks,
+                                  downloadsAccess: try authorizedDownloads(downloads), interpretTransfer: { request in
             try NaturalTransferInterpreter.validatedTransfer(
                 action: .move, filename: "p2", targetName: "compiladores", in: request
             )
         }, sendToTrash: { _, _ in fatalError("O teclado confirmou o Lixo") })
         picker.register(base, replacing: nil)
         precondition(picker.bases.count == 1)
-        let panel = SearchPanel(downloadsDirectory: downloads, folderPicker: picker)
+        let panel = SearchPanel(folderPicker: picker)
         defer { panel.orderOut(nil) }
 
         func submit(_ text: String, modifiers: NSEvent.ModifierFlags = []) {
@@ -414,7 +482,7 @@ struct PanelSmoke {
     @MainActor
     static func checkDictatedCommand() async throws {
         let files = FileManager.default
-        let temporary = files.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let temporary = files.homeDirectoryForCurrentUser.appending(path: "StogyAccessTest-\(UUID())", directoryHint: .isDirectory)
         try files.createDirectory(at: temporary, withIntermediateDirectories: false)
         defer { try? files.removeItem(at: temporary) }
         guard let canonicalPath = realpath(temporary.path, nil) else { throw POSIXError(.ENOENT) }
@@ -430,11 +498,12 @@ struct PanelSmoke {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let picker = FolderPicker(defaults: defaults, bookmarks: FolderBookmarkStore(directory: folder),
+                                  downloadsAccess: try authorizedDownloads(folder),
                                   interpretTransfer: { text in
             precondition(text == transcript)
             return command
         })
-        let panel = SearchPanel(downloadsDirectory: folder, folderPicker: picker)
+        let panel = SearchPanel(folderPicker: picker)
         defer { panel.orderOut(nil) }
         panel.show()
         guard let editor = panel.firstResponder as? NSTextView else {
@@ -484,7 +553,7 @@ struct PanelSmoke {
     @MainActor
     static func checkAuthorizedFileSearch() async throws {
         let files = FileManager.default
-        let temporary = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let temporary = files.homeDirectoryForCurrentUser.appending(path: "StogyAccessTest-\(UUID())")
         try files.createDirectory(at: temporary, withIntermediateDirectories: false)
         defer { try? files.removeItem(at: temporary) }
         guard let canonicalPath = realpath(temporary.path, nil) else { throw POSIXError(.ENOENT) }
@@ -508,12 +577,13 @@ struct PanelSmoke {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let bookmarks = FolderBookmarkStore(directory: fixture.appending(path: "Bookmarks"))
-        let picker = FolderPicker(defaults: defaults, bookmarks: bookmarks)
+        let picker = FolderPicker(defaults: defaults, bookmarks: bookmarks,
+                                  downloadsAccess: try authorizedDownloads(downloads))
         picker.register(authorized, replacing: nil)
         picker.register(nested, replacing: nil)
         precondition(picker.bases.count == 2)
         let revealed = Mutex<[URL]>([])
-        let panel = SearchPanel(downloadsDirectory: downloads, folderPicker: picker) { url in
+        let panel = SearchPanel(folderPicker: picker) { url in
             revealed.withLock { $0.append(url) }
         }
         defer { panel.orderOut(nil) }
@@ -558,7 +628,7 @@ struct PanelSmoke {
     @MainActor
     static func checkNaturalTrash() async throws {
         let files = FileManager.default
-        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = files.homeDirectoryForCurrentUser.appending(path: "StogyAccessTest-\(UUID())")
         defer { try? files.removeItem(at: root) }
         let downloads = root.appendingPathComponent("Downloads", isDirectory: true)
         let mockTrash = root.appendingPathComponent("Lixo simulado", isDirectory: true)
@@ -576,6 +646,7 @@ struct PanelSmoke {
         defer { defaults.removePersistentDomain(forName: suite) }
         let command = try FileCommand(action: .trash, filename: "Rascunho.txt", targetName: "Lixo")
         let picker = FolderPicker(defaults: defaults, bookmarks: FolderBookmarkStore(directory: root),
+                                  downloadsAccess: try authorizedDownloads(canonicalDownloads),
                                   interpretTransfer: { _ in command },
                                   sendToTrash: { plan, approved in
             precondition(approved && plan.source == source)
@@ -584,7 +655,7 @@ struct PanelSmoke {
                 return trashed
             }
         })
-        let panel = SearchPanel(downloadsDirectory: canonicalDownloads, folderPicker: picker)
+        let panel = SearchPanel(folderPicker: picker)
         defer { panel.orderOut(nil) }
         panel.show()
         guard let editor = panel.firstResponder as? NSTextView else { fatalError("Campo sem foco") }
@@ -683,7 +754,7 @@ struct PanelSmoke {
     @MainActor
     static func checkConflictPanel() async throws {
         let files = FileManager.default
-        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = files.homeDirectoryForCurrentUser.appending(path: "StogyAccessTest-\(UUID())")
         let folder = root.appendingPathComponent("Destination")
         defer { try? files.removeItem(at: root) }
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -691,7 +762,7 @@ struct PanelSmoke {
         let destination = folder.appendingPathComponent("report.txt")
         try Data("download".utf8).write(to: download)
         try Data("existing".utf8).write(to: destination)
-        let panel = SearchPanel(downloadsDirectory: root)
+        let panel = SearchPanel(folderPicker: FolderPicker(downloadsAccess: try authorizedDownloads(root)))
         panel.show()
         let deadline = Date().addingTimeInterval(2)
         while panel.picker.matches.isEmpty && Date() < deadline {
@@ -732,7 +803,7 @@ struct PanelSmoke {
     @MainActor
     static func checkDismissedRecovery() async throws {
         let files = FileManager.default
-        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = files.homeDirectoryForCurrentUser.appending(path: "StogyAccessTest-\(UUID())")
         defer { try? files.removeItem(at: root) }
         try files.createDirectory(at: root, withIntermediateDirectories: true)
         let backupURL = root.appendingPathComponent("backup.txt")
@@ -742,7 +813,7 @@ struct PanelSmoke {
         let base = FolderBase(id: UUID(), path: root.path, bookmark: Data(), writable: true)
         let folder = DestinationFolder(url: root, baseID: base.id)
         let backup = DownloadConflict.Backup(item: try DownloadConflict.Item(backupURL))
-        let panel = SearchPanel(downloadsDirectory: root)
+        let panel = SearchPanel(folderPicker: FolderPicker(downloadsAccess: try authorizedDownloads(root)))
         panel.show()
         panel.beginPendingReplacement(.init(backup: backup, folder: folder, base: base, target: root.appendingPathComponent("target.txt")))
         let pending = try await waitForSheet(in: panel)
@@ -768,7 +839,7 @@ struct PanelSmoke {
             if let sheet = panel.attachedSheet, sheet !== previous { return sheet }
             try await Task.sleep(for: .milliseconds(10))
         }
-        fatalError("Expected a conflict sheet")
+        fatalError("Expected a sheet")
     }
 
     @MainActor

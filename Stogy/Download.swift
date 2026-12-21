@@ -1,4 +1,51 @@
 import Foundation
+import StogyCore
+
+/// The source grant is independent of destination folders and never joins their search index.
+struct DownloadsAccess: Sendable {
+    static let standard = DownloadsAccess(
+        directory: .downloadsDirectory,
+        bookmarks: FolderBookmarkStore(directory: URL.applicationSupportDirectory.appending(path: "Stogy/DownloadsAccess"))
+    )
+    private static let id = UUID(uuidString: "756C88CC-9CA4-41DF-942A-E9E60421C970")!
+    let directory: URL
+    let bookmarks: FolderBookmarkStore
+
+    enum Failure: LocalizedError {
+        case wrongDirectory, unavailable
+
+        var errorDescription: String? {
+            switch self {
+            case .wrongDirectory: "Selecione a pasta Downloads deste Mac."
+            case .unavailable: "Reabra o painel do Stogy e autorize o acesso a Downloads."
+            }
+        }
+    }
+
+    func authorize(_ selection: URL) throws {
+        guard isDownloads(selection) else { throw Failure.wrongDirectory }
+        try bookmarks.save(selection, as: Self.id)
+    }
+
+    func openScope() throws -> URL {
+        let folder: URL
+        do {
+            folder = try bookmarks.openScope(to: Self.id)
+        } catch {
+            throw Failure.unavailable
+        }
+        guard isDownloads(folder) else {
+            folder.stopAccessingSecurityScopedResource()
+            throw Failure.unavailable
+        }
+        return folder
+    }
+
+    private func isDownloads(_ folder: URL) -> Bool {
+        // Resolve the sandbox's Downloads alias only after the system grants access.
+        folder.standardizedFileURL.path == directory.resolvingSymlinksInPath().standardizedFileURL.path
+    }
+}
 
 struct Download: Identifiable, Sendable {
     let url: URL
@@ -17,16 +64,8 @@ struct Download: Identifiable, Sendable {
         return query.isEmpty || name.localizedStandardContains(query)
     }
 
-    static func directory(_ folder: URL? = nil) throws -> URL {
-        // The sandbox's Downloads directory is a symlink to the user's folder.
-        try folder ?? FileManager.default.url(
-            for: .downloadsDirectory, in: .userDomainMask, appropriateFor: nil, create: false
-        ).resolvingSymlinksInPath()
-    }
-
-    static func list(in folder: URL? = nil) throws -> [Download] {
+    static func list(in directory: URL) throws -> [Download] {
         let files = FileManager.default
-        let directory = try directory(folder)
         let keys: Set<URLResourceKey> = [
             .isRegularFileKey, .isSymbolicLinkKey, .addedToDirectoryDateKey, .contentModificationDateKey
         ]

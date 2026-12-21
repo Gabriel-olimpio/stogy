@@ -96,19 +96,19 @@ final class OperationHistory: ObservableObject {
     private var container: ModelContainer?
     private let bookmarks: FolderBookmarkStore
     private let defaults: UserDefaults
-    private let downloadsDirectory: URL?
+    private let downloadsAccess: DownloadsAccess
     private var undoInProgress = false
     private let sendToTrash: @Sendable (TrashPlan, Bool) throws -> URL?
 
     init(
         fileURL: URL, bookmarks: FolderBookmarkStore = .stogy, defaults: UserDefaults = .standard,
-        downloadsDirectory: URL? = nil,
+        downloadsAccess: DownloadsAccess = .standard,
         sendToTrash: @escaping @Sendable (TrashPlan, Bool) throws -> URL? = StogyCore.trashFile
     ) {
         self.fileURL = fileURL
         self.bookmarks = bookmarks
         self.defaults = defaults
-        self.downloadsDirectory = downloadsDirectory
+        self.downloadsAccess = downloadsAccess
         self.sendToTrash = sendToTrash
     }
 
@@ -171,9 +171,9 @@ final class OperationHistory: ObservableObject {
         }
         let entryID = entry.persistentModelID
         let base = try stored.baseID.map(authorizedBase)
-        let downloadsDirectory = self.downloadsDirectory
+        let downloadsAccess = self.downloadsAccess
         let operation = try await Task.detached(priority: .userInitiated) { () throws -> HistoryUndoPreview.Operation in
-            try Self.withUndoAccess(base, downloadsDirectory: downloadsDirectory) { downloads, authorizedRoot in
+            try Self.withUndoAccess(base, downloadsAccess: downloadsAccess) { downloads, authorizedRoot in
                 switch stored {
                 case .move(let move):
                     return .move(try prepareUndoMove(move.receipt, withinSource: authorizedRoot,
@@ -205,11 +205,11 @@ final class OperationHistory: ObservableObject {
         undoInProgress = true
         defer { undoInProgress = false }
         let base = try preview.baseID.map(authorizedBase)
-        let downloadsDirectory = self.downloadsDirectory
+        let downloadsAccess = self.downloadsAccess
         let operation = preview.operation
         let sendToTrash = self.sendToTrash
         try await Task.detached(priority: .userInitiated) {
-            try Self.withUndoAccess(base, downloadsDirectory: downloadsDirectory) { downloads, authorizedRoot in
+            try Self.withUndoAccess(base, downloadsAccess: downloadsAccess) { downloads, authorizedRoot in
                 switch operation {
                 case .move(let move):
                     _ = try undoMove(move, approved: approved, withinSource: authorizedRoot,
@@ -235,9 +235,10 @@ final class OperationHistory: ObservableObject {
     }
 
     private nonisolated static func withUndoAccess<Result>(
-        _ base: FolderBase?, downloadsDirectory: URL?, _ work: (URL, URL) throws -> Result
+        _ base: FolderBase?, downloadsAccess: DownloadsAccess, _ work: (URL, URL) throws -> Result
     ) throws -> Result {
-        let downloads = try Download.directory(downloadsDirectory)
+        let downloads = try downloadsAccess.openScope()
+        defer { downloads.stopAccessingSecurityScopedResource() }
         // Renaming and restoring from Trash do not use a registered destination.
         guard let base else { return try work(downloads, downloads) }
         return try base.withAccess { try work(downloads, $0) }

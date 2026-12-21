@@ -2,6 +2,8 @@
 
 ## Em desenvolvimento
 
+- O Stogy guarda a autorização de Downloads entre aberturas. Se ela estiver ausente ou inválida, o launcher oferece **Autorizar Downloads**. Cancelar preserva o texto e mantém disponíveis as buscas em outras pastas autorizadas.
+
 - Os comandos aceitam nomes de arquivo sem extensão ou parciais. As setas e Enter permitem escolher o arquivo antes de revisar a ação, inclusive quando também é preciso escolher a pasta de destino.
 
 - O launcher aceita comandos escritos com ou sem aspas em cada nome, inclusive nomes com espaços. Enter abre a prévia. Se a divisão entre os nomes for ambígua, o painel orienta a usar aspas.

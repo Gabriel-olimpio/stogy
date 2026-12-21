@@ -168,6 +168,8 @@ struct UndoReview: View {
 
     private func message(for error: any Error) -> String {
         switch error {
+        case let failure as DownloadsAccess.Failure:
+            failure.localizedDescription
         case MoveError.destinationOccupied:
             "Já existe um item com esse nome na pasta original."
         case MoveError.invalidSource, MoveError.sourceChanged:
