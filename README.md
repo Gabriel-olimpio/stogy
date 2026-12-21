@@ -53,14 +53,16 @@ Nas próximas aberturas, o Stogy reutiliza a autorização enquanto ela for vál
 
 Para mover manualmente, filtre os arquivos no campo principal, escolha um com **Enter** e selecione uma pasta autorizada. Na prévia v0.8.0, os comandos escritos usam nomes completos entre aspas.
 
-Na versão em desenvolvimento, digite o nome completo, o nome sem a última extensão ou um trecho do nome do arquivo. As aspas são opcionais, mesmo com espaços. Se um nome tiver a palavra `para`, coloque esse nome entre aspas.
+Na versão em desenvolvimento, escreva em português ou inglês. Use o nome completo, o nome sem a última extensão ou um trecho do nome. Os nomes dos arquivos e pastas são preservados no idioma original.
 
-```text
-mova p2 para Físico Química
-copie "Relatório para Ana.pdf" para Projetos da equipe
-renomeie Relatório.pdf para “Relatório final.pdf”
-envie Rascunho antigo.txt ao Lixo
-```
+| Português | Inglês |
+|---|---|
+| `mova p2 para Físico Química` | `move p2 to Físico Química` |
+| `copie "Relatório para Ana.pdf" para Projetos` | `copy "Relatório para Ana.pdf" to Projetos` |
+| `renomeie p2.jpeg para Prova final.jpeg` | `rename p2.jpeg to Prova final.jpeg` |
+| `envie Rascunho antigo.txt ao Lixo` | `send Rascunho antigo.txt to Trash` |
+
+A origem continua sendo Downloads. Você pode explicitá-la em pedidos como `copy p2 from Downloads to Projetos`. Use aspas se o nome contiver palavras do comando, como `para` em português ou `to` em inglês. O Stogy trabalha com um arquivo por vez. `delete`, `trash`, `exclua` e `apague` também levam à prévia do Lixo. Em `move p2 to Trash`, o destino é o Lixo do sistema. Use `move p2 to "Trash"` para uma pasta autorizada com esse nome.
 
 Pressione **Enter** para revisar o comando. O Stogy procura primeiro o nome completo e depois o nome sem a última extensão (`aula.v2` em `aula.v2.pdf`). Se houver empate ou apenas correspondências parciais, escolha com **↑/↓** e pressione **Enter**. Por exemplo, `p2` pode sugerir `p2_25.jpeg` e `p2_2027.jpeg`. Até uma sugestão parcial única exige escolha. Se houver pastas homônimas, escolha pelo caminho.
 
@@ -68,7 +70,7 @@ Confira a prévia. Mover e copiar preservam o nome real. Ao renomear, escreva o 
 
 ### Ditar ou escrever em linguagem natural
 
-Digite um pedido como `Quero guardar Receita.pdf na pasta Bolos.` e pressione **⌥Enter** ou clique em **Interpretar pedido**. Para ditar, ative **Ditado** em **Ajustes do Sistema → Teclado** e use o atalho do macOS com o campo do Stogy focado. Encerre o ditado, confira o texto e peça a interpretação. A interpretação depende da disponibilidade da Apple Intelligence. Os comandos escritos e a seleção manual continuam disponíveis. [Ditado do macOS](https://support.apple.com/pt-br/guide/mac-help/mh40584/mac)
+Digite um pedido como `Quero guardar Receita.pdf na pasta Bolos.` ou `Please move Receita.pdf to Bolos.` e pressione **⌥Enter** ou clique em **Interpretar pedido**. Para ditar, ative **Ditado** em **Ajustes do Sistema → Teclado** e use o atalho do macOS com o campo do Stogy focado. Encerre o ditado, confira o texto e peça a interpretação. A interpretação depende da disponibilidade da Apple Intelligence. Se o modelo não entender o pedido, use **Esc** e uma das formas da tabela com **Enter**. Esses comandos e a seleção manual funcionam sem o modelo. [Ditado do macOS](https://support.apple.com/pt-br/guide/mac-help/mh40584/mac)
 
 ### Consultar o histórico e desfazer
 

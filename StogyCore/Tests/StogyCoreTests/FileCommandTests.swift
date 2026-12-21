@@ -148,6 +148,52 @@ import Testing
         #expect(throws: FileCommand.ParseError.invalidName) { try FileCommand(parsing: input) }
     }
 
+    @Test(arguments: [
+        ("mova Notes from Ana.pdf para Aulas", #"move "Notes from Ana.pdf" to Aulas"#),
+        ("mova p2.jpeg para Compiladores", "move p2.jpeg to Compiladores"),
+        ("mova p2 de Downloads para Físico Química", "MOVE p2 FROM Downloads TO Físico Química"),
+        ("copie Relatório final.pdf para Work", "copy “Relatório final.pdf” to Work"),
+        ("copie “Road to Rio.pdf” para Viagens", #"copy "Road to Rio.pdf" from Downloads to “Viagens”"#),
+        ("renomeie “Fotos para Ana” para Versão 2.jpg", "rename Fotos para Ana to Versão 2.jpg"),
+        ("renomeie p2.jpeg para exam.jpeg", "rename p2.jpeg to exam.jpeg"),
+        ("envie Relatório.pdf ao Lixo", "send Relatório.pdf to Trash"),
+        ("envie a.txt para o Lixo", "move a.txt to the Trash"),
+        ("mova a.txt para o Lixo", "trash a.txt"),
+        ("exclua “Lista de compras.txt”", "delete Lista de compras.txt from Downloads")
+    ])
+    func producesTheSameIntentInBothLanguages(_ portuguese: String, _ english: String) throws {
+        let expected = try FileCommand(parsing: portuguese)
+        let actual = try FileCommand(parsing: english)
+        #expect(actual == expected)
+        #expect(FileCommand.action(in: english) != nil)
+    }
+
+    @Test(arguments: [
+        "copy all PDFs from Downloads to Documents", "move the last 4 downloads to Recipes",
+        "mova os últimos 4 downloads para Receitas", "copie todos os PDFs de Downloads para Documentos",
+        "move p2 to Recipes from Desktop", "move p2 from Desktop to Recipes", "mova p2 da pasta Documentos para Receitas",
+        "move a to Projects or Receitas", "copy a and b to Work", "rename a to b and delete it",
+        "copy a to Work and then move it", "send a and b to Trash", "delete a.txt permanently",
+        "trash the folder Receitas", "delete all files", "apague todos os arquivos",
+        "send a to Projects", "move a para Work", "rename a to b to c",
+        "move ../a to Projects", "copy a to Projects/Folder", "rename a to ..", "trash ../a",
+        "empty the trash", "do not delete a.txt", "move a to", "copy “a.pdf to Work"
+    ])
+    func rejectsAmbiguousOrUnsupportedRequests(_ input: String) {
+        #expect(throws: FileCommand.ParseError.self) { try FileCommand(parsing: input) }
+    }
+
+    @Test func preservesQuotedFolderNamesAndFilenames() throws {
+        let move = try FileCommand(parsing: #"move "Notes from Desktop" to "Trash""#)
+        #expect(move.action == .move)
+        #expect(move.filename == "Notes from Desktop")
+        #expect(move.targetName == "Trash")
+        let rename = try FileCommand(parsing: #"rename A.pdf to "A to B.pdf""#)
+        #expect(rename.targetName == "A to B.pdf")
+        #expect(FileCommand.action(in: "copy.pdf") == nil)
+        #expect(FileCommand.action(in: "Trashcan") == nil)
+    }
+
     @Test func ordinarySearchTermsDoNotEnterCommandMode() {
         #expect(FileCommand.action(in: "Mováveis.pdf") == nil)
         #expect(FileCommand.action(in: "Copiadora.pdf") == nil)

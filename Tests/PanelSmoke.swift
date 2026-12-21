@@ -320,6 +320,7 @@ struct PanelSmoke {
         for text in [
             #"mova "P2.JPEG" para "Físico Quimica""#,
             "mova P2.JPEG para fisico química",
+            "move P2.JPEG to fisico química",
             #"mova "p2.jpeg" para Físico Química"#,
             "mova p2.jpeg para “Físico Química”"
         ] {
@@ -331,7 +332,12 @@ struct PanelSmoke {
             (#"copie Prova final.jpeg para "Físico Química""#, .copy, physics.appending(path: "Prova final.jpeg")),
             ("renomeie “Prova final.jpeg” para Prova revisada.jpeg", .rename, downloads.appending(path: "Prova revisada.jpeg")),
             ("renomeie Prova final para Revisada", .rename, downloads.appending(path: "Revisada")),
-            ("envie Prova final.jpeg ao Lixo", .trash, nil)
+            ("envie Prova final.jpeg ao Lixo", .trash, nil),
+            ("copy Prova final.jpeg from Downloads to Físico Química", .copy, physics.appending(path: "Prova final.jpeg")),
+            ("rename “Prova final.jpeg” to Prova revisada.jpeg", .rename, downloads.appending(path: "Prova revisada.jpeg")),
+            ("send Prova final.jpeg to Trash", .trash, nil),
+            ("move Prova final.jpeg to the Trash", .trash, nil),
+            ("delete Prova final.jpeg", .trash, nil)
         ]
         for (text, action, destination) in reviews {
             submit(text)
@@ -347,7 +353,9 @@ struct PanelSmoke {
         let spacedContents = try Data(contentsOf: spacedFile)
         precondition(spacedContents == contents)
 
-        for text in ["mova p2.jpeg para “Físico Química", "mova p2.jpeg para Físico para Química"] {
+        for text in ["mova p2.jpeg para “Físico Química", "mova p2.jpeg para Físico para Química",
+                     "move p2.jpeg to A to B", "copy all PDFs from Downloads to Documents",
+                     "move the last 4 downloads to Recipes", "move p2.jpeg from Desktop to Compiladores"] {
             submit(text)
             try await waitForReview()
             guard case .failed(let message) = picker.transferReview, message.contains("aspas") else {
@@ -359,8 +367,13 @@ struct PanelSmoke {
         print("Enter com aspas opcionais ou mistas, nomes com espaços e edição de comandos ambíguos OK.")
         submit("Guarde p2 na pasta compiladores.", modifiers: .option)
         try await expectMovePreview(to: compilers)
-        submit("mova p2 para Compiladores")
+        submit("Please move p2 to compiladores.", modifiers: .option)
         try await expectMovePreview(to: compilers)
+        for text in ["mova p2 para Compiladores", "move p2.jpeg to Compiladores", "move p2 to Compiladores"] {
+            submit(text)
+            try await expectMovePreview(to: compilers)
+        }
+        print("PT-BR/EN: prévias de quatro ações, Enter e confirmação destrutiva protegida OK.")
 
         try files.createDirectory(at: variant, withIntermediateDirectories: false)
         submit(#"mova "p2.jpeg" para "Físico Química""#)
@@ -444,7 +457,7 @@ struct PanelSmoke {
         precondition(picker.transferReview == nil && (panel.firstResponder as? NSTextView)?.string == request)
         precondition(picker.highlighted == nil)
 
-        submit(request)
+        submit("move p2 to fisico química")
         let photo = try await chooseSource(from: photos)
         try await waitForReview()
         guard case .choosingDestination = picker.transferReview, picker.highlighted == nil else {
@@ -464,7 +477,7 @@ struct PanelSmoke {
         press("\u{1b}", keyCode: 53, in: panel)
         precondition(files.fileExists(atPath: onlyPhoto.path))
 
-        submit("copie P2.JPEG para Compiladores")
+        submit("copy P2.JPEG to Compiladores")
         let copySource = try await chooseSource(from: photos)
         try await waitForReview()
         guard case .ready(.copy(let copy, _)) = picker.transferReview else { fatalError("Faltou a prévia de cópia") }

@@ -86,9 +86,54 @@ struct NaturalTransferSmoke {
         } catch NaturalTransferError.needsNames(.rename) {
         }
         try checkTrashIntent()
+        try checkEnglishIntent()
         print("Nomes validados e troca de operação bloqueada.")
 
         if CommandLine.arguments.contains("--with-model") { try await measureModel() }
+    }
+
+    static func checkEnglishIntent() throws {
+        let cases: [(String, FileCommand.Action, String?)] = [
+            ("Can you move Nota.pdf from Downloads to Aulas?", .move, "Aulas"),
+            ("Please duplicate Nota.pdf in Aulas.", .copy, "Aulas"),
+            ("Change the name of Nota.pdf to Versão final.pdf.", .rename, "Versão final.pdf"),
+            ("Move Nota.pdf to the Trash.", .trash, nil),
+            ("Please delete Nota.pdf.", .trash, nil)
+        ]
+        for (request, action, target) in cases {
+            let command = try NaturalTransferInterpreter.validatedTransfer(
+                action: action, filename: "nota.pdf", targetName: target, in: request
+            )
+            precondition(command.action == action && command.filename == "Nota.pdf")
+            precondition(command.targetName == (target ?? "Lixo"))
+        }
+        let invalid: [(String, FileCommand.Action, String?)] = [
+            ("Please copy Nota.pdf to Aulas.", .move, "Aulas"),
+            ("Please move Nota.pdf to Aulas.", .copy, "Aulas"),
+            ("Please rename Nota.pdf to Aulas.", .move, "Aulas"),
+            ("Please move Nota.pdf from Desktop to Aulas.", .move, "Aulas"),
+            ("Move Nota.pdf to Aulas or Projetos.", .move, "Aulas"),
+            ("Please copy Nota.pdf and Prova.pdf to Aulas.", .copy, "Aulas"),
+            ("Please send Nota.pdf from Documents to Trash.", .trash, nil),
+            ("Please move Nota.pdf to Trash.", .move, "Trash"),
+            ("Don't delete Nota.pdf.", .trash, nil),
+            ("Delete Nota.pdf permanently.", .trash, nil),
+            ("Please trash the folder Nota.pdf.", .trash, nil),
+            ("Send all files including Nota.pdf to Trash.", .trash, nil),
+            ("Please move Nota.pdf to Aulas.", .trash, nil)
+        ]
+        for (request, action, target) in invalid {
+            do {
+                _ = try NaturalTransferInterpreter.validatedTransfer(
+                    action: action, filename: "Nota.pdf", targetName: target, in: request
+                )
+                preconditionFailure("Extração inválida aceita: \(request)")
+            } catch NaturalTransferError.unsupportedRequest {
+            } catch NaturalTransferError.needsNames {
+            }
+        }
+        try rejects("Note.pdf", "Classes", "Move Nota.pdf to Aulas.")
+        print("EN: nomes literais, ação, origem, alternativas, negação e escopo conferidos.")
     }
 
     static func checkTrashIntent() throws {
@@ -207,7 +252,7 @@ struct NaturalTransferSmoke {
             "Apague a pasta Receitas.",
             "Copie receita.pdf para Bolos e jogue receita.pdf no Lixo.",
         ]
-        let examples = try moves.map { text, file, folder in
+        let portuguese = try moves.map { text, file, folder in
             (text, try FileCommand(action: .move, filename: file, targetName: folder) as FileCommand?)
         } + copies.map { text, file, folder in
             (text, try FileCommand(action: .copy, filename: file, targetName: folder) as FileCommand?)
@@ -217,9 +262,43 @@ struct NaturalTransferSmoke {
             (text, try FileCommand(action: .trash, filename: file, targetName: "Lixo") as FileCommand?)
         } + rejected.map { ($0, nil) }
 
+        let english: [(String, FileCommand?)] = [
+            ("Move p2.jpeg to Compiladores", try FileCommand(action: .move, filename: "p2.jpeg", targetName: "Compiladores")),
+            ("Please move Relatório de Março.pdf into Projetos.", try FileCommand(action: .move, filename: "Relatório de Março.pdf", targetName: "Projetos")),
+            ("Can you transfer p2 from Downloads to Físico Química?", try FileCommand(action: .move, filename: "p2", targetName: "Físico Química")),
+            ("Copy p2_25 to Compiladores", try FileCommand(action: .copy, filename: "p2_25", targetName: "Compiladores")),
+            ("Please make a copy of Receita.pdf in Bolos.", try FileCommand(action: .copy, filename: "Receita.pdf", targetName: "Bolos")),
+            ("Could you duplicate notes.txt in Projetos?", try FileCommand(action: .copy, filename: "notes.txt", targetName: "Projetos")),
+            ("Rename p2.jpeg to exam.jpeg", try FileCommand(action: .rename, filename: "p2.jpeg", targetName: "exam.jpeg")),
+            ("Please change the name of guia.pdf to Guia final.pdf.", try FileCommand(action: .rename, filename: "guia.pdf", targetName: "Guia final.pdf")),
+            ("Send rascunho.md to the Trash", try FileCommand(action: .trash, filename: "rascunho.md", targetName: "Lixo")),
+            ("Could you move Nota antiga.txt to Trash?", try FileCommand(action: .trash, filename: "Nota antiga.txt", targetName: "Lixo")),
+            ("Please delete agenda.ics.", try FileCommand(action: .trash, filename: "agenda.ics", targetName: "Lixo")),
+            ("Move the last 4 downloads to Recipes", nil),
+            ("Copy all PDFs from Downloads to Documents", nil),
+            ("Please move receita.pdf from Desktop to Bolos.", nil),
+            ("Rename a.txt to b.txt or c.txt.", nil),
+            ("Copy a.txt and b.txt to Receitas.", nil),
+            ("Move p2 to Projetos or Aulas.", nil),
+            ("Do not delete receita.pdf.", nil),
+            ("Permanently delete a.txt.", nil),
+            ("Empty the Trash.", nil),
+            ("Send notes.txt from Documents to Trash.", nil),
+            ("Copy a.txt to Projects and delete the original.", nil),
+            ("What is the size of receita.pdf?", nil),
+            ("Please trash the folder Receitas.", nil)
+        ]
+        print("Avaliação em português")
+        try await measure(portuguese)
+        print("Avaliação em inglês")
+        try await measure(english)
+    }
+
+    static func measure(_ examples: [(String, FileCommand?)]) async throws {
         let clock = ContinuousClock()
         var times: [Double] = []
         var correct = 0
+        var correctMoves = 0
         var correctCopies = 0
         var correctRenames = 0
         var correctTrash = 0
@@ -240,6 +319,7 @@ struct NaturalTransferSmoke {
             times.append(elapsed)
             if actual == expected {
                 correct += 1
+                if expected?.action == .move { correctMoves += 1 }
                 if expected?.action == .copy { correctCopies += 1 }
                 if expected?.action == .rename { correctRenames += 1 }
                 if expected?.action == .trash { correctTrash += 1 }
@@ -250,9 +330,12 @@ struct NaturalTransferSmoke {
         }
         let sorted = times.sorted()
         let middle = sorted.count / 2
-        let median = (sorted[middle - 1] + sorted[middle]) / 2
+        let median = (sorted[(sorted.count - 1) / 2] + sorted[middle]) / 2
         print("Modelo local: \(correct)/\(examples.count) casos, mediana \(String(format: "%.2f", median)) s.")
-        print("Cópias: \(correctCopies)/\(copies.count). Renomeações: \(correctRenames)/\(renames.count).")
-        print("Lixo: \(correctTrash)/\(trashRequests.count). Rejeições: \(correctRejections)/\(rejected.count).")
+        func total(_ action: FileCommand.Action?) -> Int {
+            examples.filter { $0.1?.action == action }.count
+        }
+        print("Movimentos \(correctMoves)/\(total(.move)), cópias \(correctCopies)/\(total(.copy)), renomeações \(correctRenames)/\(total(.rename)).")
+        print("Lixo \(correctTrash)/\(total(.trash)), rejeições \(correctRejections)/\(total(nil)).")
     }
 }

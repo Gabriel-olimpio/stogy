@@ -110,6 +110,19 @@ O Stogy é um organizador de arquivos local-first para macOS. Cada versão abaix
 - Os seis testes de integração passaram. O alias de diretório temporário do macOS foi recusado pela proteção contra links, por isso os testes de bookmark usam diretórios temporários exclusivos na pasta pessoal. Houve falhas intermitentes de seleção e edição no teste gráfico. Após esperar pela listagem e dar tempo ao AppKit para atualizar a tela entre eventos simulados, o painel passou duas vezes seguidas.
 - QA pendente em ambiente de distribuição. Autorizar Downloads pelo seletor em uma conta de teste, encerrar e reabrir o mesmo app, reiniciar o Mac e verificar que não há novo pedido. Conferir o comportamento ao revogar a permissão nos ajustes de privacidade do macOS. Não foram alterados os ajustes de privacidade nem utilizada a pasta Downloads pessoal.
 
+### INT-04 · Comandos em português e inglês
+
+- O interpretador de comandos escritos reconhece os dois idiomas com Enter e produz o mesmo `FileCommand`. O launcher adapta o exemplo ao verbo e mantém os erros e as confirmações em português. O pedido em linguagem natural (⌥Enter) usa as instruções bilíngues do Foundation Models. As duas rotas compartilham a busca nas pastas autorizadas, o tratamento de ambiguidades e a prévia. O escopo continua sendo um arquivo por vez, com origem em Downloads.
+- No Mac, build Debug e 86 testes do StogyCore passaram. Nos seis testes de integração com arquivos fictícios e Lixo simulado, o painel verificou T07 (`move p2.jpeg to Compiladores`), prévias equivalentes para as quatro ações, nomes com espaços e acentos, ambiguidade de arquivo e destino, cancelamento e cópia após aprovação. Enter simples não executou a prévia. O Lixo continuou exigindo o botão destrutivo.
+- Medição independente do interpretador local no teste `NaturalTransferSmoke --with-model`, com 83 pedidos fictícios e sem executar operações. Uma rodada por versão no mesmo Mac. A tabela conta acertos de ação e nomes em pedidos válidos separadamente das recusas corretas. A interpretação injetada no teste gráfico não entra nessas métricas.
+
+| Idioma | Válidos antes | Válidos agora | Recusas antes | Recusas agora |
+|---|---:|---:|---:|---:|
+| PT-BR | 17/34 | 21/34 | 25/25 | 25/25 |
+| EN | 5/11 | 6/11 | 12/13 | 13/13 |
+
+O caso `Please move receita.pdf from Desktop to Bolos.` passou indevidamente pela interpretação anterior e agora foi recusado. O teste do modelo não acessa arquivos. A amostra inclui regressões em pedidos válidos, como `Please change the name of guia.pdf to Guia final.pdf.`. O modelo recusou `Move p2.jpeg to Compiladores` nas duas rodadas. O comando escrito com Enter passou no painel. Para formatos conhecidos, preferir Enter. A precisão da linguagem natural ainda exige trabalho no AI-01 antes da v1.0.
+
 ### Checklist para lançar a v1.0 no GitHub
 
 - [ ] Ajustar a versão do app para `1.0.0` e identificar o commit exato usado para gerar o binário validado.

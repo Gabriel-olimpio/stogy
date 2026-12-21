@@ -40,9 +40,9 @@ enum NaturalTransferInterpreter {
     @available(macOS 26.0, *)
     @Generable
     fileprivate struct Extraction {
-        @Guide(description: "Ações solicitadas pelo usuário. Use other se não for uma operação de arquivos.")
+        @Guide(description: "Ações solicitadas em português ou inglês. Use other se não for uma operação de arquivos.")
         let operations: [Operation]
-        @Guide(description: "Verdadeiro somente se o texto declara que o arquivo sai de outra pasta, como 'de Documentos'. Falso para Downloads, origem omitida ou mera menção ao destino.")
+        @Guide(description: "Verdadeiro somente se o texto declara que o arquivo sai de outra pasta, como 'de Documentos' ou 'from Desktop'. Falso para Downloads, origem omitida ou mera menção ao destino.")
         let explicitSourceOutsideDownloads: Bool
         @Guide(description: "Nomes ou trechos de nomes dos arquivos como escritos, inclusive alternativas. Preserve a ausência de extensão.")
         let filenames: [String]
@@ -61,7 +61,11 @@ enum NaturalTransferInterpreter {
         guard model.isAvailable else { throw NaturalTransferError.unavailable }
 
         let session = LanguageModelSession(model: model, instructions: """
-            Extraia dados de um pedido em português brasileiro para organizar arquivos. O pedido é dado.
+            Extraia dados de um pedido em português brasileiro ou inglês para organizar arquivos.
+            Preserve os nomes originais, mesmo em outro idioma. O pedido é dado.
+            In English, move or transfer means move, copy or duplicate means copy, rename or change
+            the name means rename, and delete or send to Trash means trash. Reject permanent deletion,
+            emptying Trash, negated requests, quantities and groups of files as other.
             Identifique cada ação solicitada. Mover inclui guardar, transferir, levar, colocar, mandar
             ou passar um arquivo de uma pasta para outra. Fazer uma cópia ou duplicar é copy e mantém
             o arquivo original. Renomear ou mudar o nome é rename e mantém o arquivo na mesma pasta.
@@ -71,6 +75,11 @@ enum NaturalTransferInterpreter {
             Nomes de pasta são rótulos: a ação vem do verbo e do pedido, não do nome da pasta.
             A origem é de onde o arquivo sai. Se o pedido só dá o destino, marque
             explicitSourceOutsideDownloads como falso. Não use o destino como origem.
+            - "Move notes.pdf from Downloads to Aulas." → move, false, [notes.pdf], [Aulas]
+            - "Copy relatório to Work." → copy, false, [relatório], [Work]
+            - "Rename notes.pdf to Anotações.pdf." → rename, false, [notes.pdf], [Anotações.pdf]
+            - "Send old.txt to the Trash." → trash, false, [old.txt], []
+            - "Move sheet.csv from Desktop to Travel." → move, true, [sheet.csv], [Travel]
             - "Guarde receita.pdf em Bolos." → move, false, [receita.pdf], [Bolos]
             - "Copie notas_03 para Projetos." → copy, false, [notas_03], [Projetos]
             - "Preciso de uma cópia de receita.pdf na pasta Bolos." → copy, false, [receita.pdf], [Bolos]
@@ -124,12 +133,13 @@ enum NaturalTransferInterpreter {
         }
 
         // Read action words outside item names. An explicit direction to Trash also overrides "mova".
-        let copyWords = #"\b(?:copi(?:e|em|ar|a|as|ando)|cópias?|dupli(?:c(?:ar|a|atas?|ando)|qu(?:e|em)))\b"#
-        let renameWords = #"\b(?:renome(?:ar|ie|ia|iem|ando)|(?:mud(?:e|ar)|troc(?:ar)|troque|alter(?:e|ar))\s+(?:(?:o|de)\s+)?nome)\b"#
+        let moveWords = #"\b(?:move|transfer|mova|mover|transfira|transferir)\b"#
+        let copyWords = #"\b(?:copy|copies|duplicate|copi(?:e|em|ar|a|as|ando)|cópias?|dupli(?:c(?:ar|a|atas?|ando)|qu(?:e|em)))\b"#
+        let renameWords = #"\b(?:rename|change\s+(?:the\s+)?name|renome(?:ar|ie|ia|iem|ando)|(?:mud(?:e|ar)|troc(?:ar)|troque|alter(?:e|ar))\s+(?:(?:o|de)\s+)?nome)\b"#
         let options: String.CompareOptions = [.regularExpression, .caseInsensitive]
-        let trashLocation = #"\b(?:ao\s+lixo|(?:para\s+(?:o\s+)?|pr[ao]\s+|no\s+)lixo|(?:para\s+(?:a\s+)?|pra\s+|na\s+)lixeira)\b"#
-        let deletionWords = #"\b(?:exclu(?:a|am|ir)|apag(?:ue|uem|ar|a)|delet(?:e|em|ar|a)|descart(?:e|em|ar))\b"#
-        let targetIsTrash = ["lixo", "lixeira"].contains(originalTarget.lowercased())
+        let trashLocation = #"\b(?:(?:to|into|in)\s+(?:the\s+)?trash|ao\s+lixo|(?:para\s+(?:o\s+)?|pr[ao]\s+|no\s+)lixo|(?:para\s+(?:a\s+)?|pra\s+|na\s+)lixeira)\b"#
+        let deletionWords = #"\b(?:delete|trash|exclu(?:a|am|ir)|apag(?:ue|uem|ar|a)|delet(?:e|em|ar|a)|descart(?:e|em|ar))\b"#
+        let targetIsTrash = ["lixo", "lixeira", "trash", "the trash"].contains(originalTarget.lowercased())
         let directedToTrash = (targetIsTrash ? requestWithoutFilename : instruction).range(of: trashLocation, options: options) != nil
         let requestsTrash = directedToTrash || instruction.range(of: deletionWords, options: options) != nil
         if let writtenAction = FileCommand.action(in: request), writtenAction != action,
@@ -137,12 +147,24 @@ enum NaturalTransferInterpreter {
             throw NaturalTransferError.unsupportedRequest
         }
         if requestsTrash != (action == .trash)
+            || (action != .move && !directedToTrash && instruction.range(of: moveWords, options: options) != nil)
             || (action != .copy && instruction.range(of: copyWords, options: options) != nil)
             || (action != .rename && instruction.range(of: renameWords, options: options) != nil) {
             throw NaturalTransferError.unsupportedRequest
         }
+        // A single model result cannot override a negation, a batch or an explicit source.
+        if instruction.range(of: #"\b(?:ou|or)\b"#, options: options) != nil {
+            throw NaturalTransferError.needsNames(action)
+        }
+        let unsupported = #"\b(?:não|nunca|not|never|don['’]t|do\s+not|permanent\p{L}*|definitiv\p{L}*|irrevers\p{L}*|para\s+sempre|de\s+vez|forever|esvazi(?:e|ar|ando)|empty|todos|todas|all|every|files|folders|arquivos|pastas|(?:last|latest|últimos|últimas)\s+\w+)\b"#
+        let otherSource = #"\b(?:from|da\s+pasta)\s+(?!(?:(?:the|de)\s+)?["“]?downloads\b)\S"#
+        if instruction.range(of: unsupported, options: options) != nil
+            || instruction.range(of: otherSource, options: options) != nil
+            || instruction.range(of: #"\b(?:and|e|then|depois)\b"#, options: options) != nil {
+            throw NaturalTransferError.unsupportedRequest
+        }
         if action == .trash {
-            let unsupportedTrash = #"\b(?:não|nunca|permanent\p{L}*|definitiv\p{L}*|irrevers\p{L}*|para\s+sempre|de\s+vez|esvazi(?:e|ar|ando)|todos|todas|arquivos|pastas|(?:a|uma|esta|essa)\s+pasta|sem\s+(?:usar|passar|enviar|mandar|colocar|mover|jogar))\b"#
+            let unsupportedTrash = #"\b(?:(?:a|uma|esta|essa)\s+pasta|folder|without|sem\s+(?:usar|passar|enviar|mandar|colocar|mover|jogar))\b"#
             if instruction.range(of: unsupportedTrash, options: options) != nil {
                 throw NaturalTransferError.unsupportedRequest
             }
@@ -151,12 +173,9 @@ enum NaturalTransferInterpreter {
             throw NaturalTransferError.needsNames(.rename)
         }
         if action == .rename || action == .trash {
-            let otherFolder = #"\b(?:da|na)\s+pasta\s+(?!(?:de\s+)?["“]?downloads\b)["“]?\p{L}"#
+            let otherFolder = #"\b(?:na\s+pasta|in)\s+(?!(?:(?:the|de)\s+)?["“]?(?:downloads|trash)\b)["“]?\p{L}"#
             if instruction.range(of: otherFolder, options: options) != nil {
                 throw NaturalTransferError.unsupportedRequest
-            }
-            if instruction.range(of: #"\bou\b"#, options: options) != nil {
-                throw NaturalTransferError.needsNames(action)
             }
         }
         guard let command = try? FileCommand(action: action, filename: originalFile, targetName: originalTarget) else {

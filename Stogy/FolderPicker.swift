@@ -136,8 +136,8 @@ final class FolderPicker: ObservableObject {
         } catch FileCommand.ParseError.invalidName {
             transferReview = .failed("Use o nome do arquivo e da pasta, sem caminhos.")
         } catch {
-            let example = (FileCommand.action(in: text) ?? .move).example
-            transferReview = .failed("Informe um arquivo por vez. Feche as aspas e use-as nos nomes que contêm “para”.\n\(example)")
+            let example = FileCommand.example(for: text) ?? FileCommand.Action.move.example
+            transferReview = .failed("Informe um arquivo de Downloads por vez. Use aspas em nomes com “para” ou “to”.\n\(example)")
         }
     }
 

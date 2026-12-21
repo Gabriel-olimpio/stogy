@@ -2,6 +2,8 @@
 
 ## Em desenvolvimento
 
+- O launcher aceita comandos em português e inglês para mover, copiar, renomear ou enviar um arquivo de Downloads ao Lixo. Os dois idiomas usam a mesma seleção de candidatos, prévia e confirmação. O modelo local também recebe instruções para interpretar pedidos em inglês.
+
 - O Stogy guarda a autorização de Downloads entre aberturas. Se ela estiver ausente ou inválida, o launcher oferece **Autorizar Downloads**. Cancelar preserva o texto e mantém disponíveis as buscas em outras pastas autorizadas.
 
 - Os comandos aceitam nomes de arquivo sem extensão ou parciais. As setas e Enter permitem escolher o arquivo antes de revisar a ação, inclusive quando também é preciso escolher a pasta de destino.

@@ -68,6 +68,10 @@ Painel único com três regiões persistentes: `CommandInputView` (topo), conte�
 
 Campo tem foco ao abrir. Ações rápidas preenchem o comando ou abrem um fluxo de seleção; nunca executam imediatamente. Na primeira integração de voz, mostre como acionar o Ditado do macOS com a tecla Microfone ou o atalho do sistema. O texto entra no próprio campo e permanece editável. O editor do AppKit recebe as teclas durante a composição, e **Interpretar pedido** abre a prévia pelo fluxo existente. Um controle de microfone próprio só aparece quando puder iniciar uma captura autorizada.
 
+#### Comandos em português e inglês
+
+O idioma do comando independe da interface. Mostre um exemplo de sintaxe no idioma do verbo digitado. Preserve o texto original, os nomes reais e os caminhos nas duas rotas. Enter revisa o comando escrito e ⌥Enter interpreta um pedido em linguagem natural. As mensagens, os esclarecimentos e as confirmações seguem o idioma da interface. Pedidos de exclusão em qualquer idioma passam pela mesma confirmação destrutiva do Lixo.
+
 #### Acesso a Downloads
 
 Quando faltar uma autorização válida, mantenha o campo de comandos, **Pastas autorizadas** e **Configurar pastas** disponíveis. Mostre uma explicação breve e a ação **Autorizar Downloads**. Enter abre o seletor de pastas do macOS. Cancelar preserva o texto. Após a autorização, recarregue a lista com o filtro atual e devolva o foco ao campo. A abertura do launcher com permissão válida dispensa o seletor.

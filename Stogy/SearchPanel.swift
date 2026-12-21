@@ -700,7 +700,7 @@ private struct SearchContent: View {
             if folderPicker.screen == .downloads, picker.needsAuthorization {
                 LauncherStatus(title: "Autorize o acesso a Downloads", detail: picker.message, symbol: "folder.badge.plus")
             } else if folderPicker.screen == .downloads, let action = FileCommand.action(in: picker.query) {
-                LauncherStatus(title: "Formato do comando", detail: "\(action.example)\nAspas opcionais",
+                LauncherStatus(title: "Formato do comando", detail: "\(FileCommand.example(for: picker.query) ?? action.example)\nAspas opcionais",
                                symbol: action.launcherSymbol)
             } else if folderPicker.screen == .downloads {
                 DownloadResults(picker: picker, useExample: useExample)
