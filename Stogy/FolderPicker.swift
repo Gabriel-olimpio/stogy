@@ -65,6 +65,7 @@ final class FolderPicker: ObservableObject {
     }
 
     private enum CommandResolution: Sendable {
+        case sources([Download])
         case review(ReviewedTransfer)
         case destinations(Download, [DestinationFolder], unavailable: Set<UUID>)
     }
@@ -73,6 +74,7 @@ final class FolderPicker: ObservableObject {
         case interpreting
         case interpretationFailed(String)
         case resolvingCommand(FileCommand.Action)
+        case choosingSource(command: FileCommand, files: [Download])
         case choosingDestination(name: String, source: Download, action: FileCommand.Action)
         case preparing
         case ready(ReviewedTransfer)
@@ -95,6 +97,13 @@ final class FolderPicker: ObservableObject {
     @Published private(set) var commandText: String?
 
     var needsWriteAccess: Bool { bases.contains { !$0.allowsWriting } }
+
+    var isChoosingCandidate: Bool {
+        switch transferReview {
+        case .choosingSource, .choosingDestination: true
+        default: false
+        }
+    }
 
     func reviewMove(_ download: Download, from downloadsDirectory: URL?) {
         guard screen == .destinations, transferReview == nil, !loading, !moving, let folder = chosen else { return }
@@ -121,12 +130,15 @@ final class FolderPicker: ObservableObject {
 
     func resolveCommand(_ text: String, from downloadsDirectory: URL?) {
         guard beginCommand(text) else { return }
-        guard let command = try? FileCommand(parsing: text) else {
+        do {
+            let command = try FileCommand(parsing: text)
+            resolve(command, from: downloadsDirectory)
+        } catch FileCommand.ParseError.invalidName {
+            transferReview = .failed("Use o nome do arquivo e da pasta, sem caminhos.")
+        } catch {
             let example = (FileCommand.action(in: text) ?? .move).example
-            transferReview = .failed("Use nomes completos entre aspas, no formato \(example).")
-            return
+            transferReview = .failed("Informe um arquivo por vez. Feche as aspas e use-as nos nomes que contêm “para”.\n\(example)")
         }
-        resolve(command, from: downloadsDirectory)
     }
 
     private func beginCommand(_ text: String) -> Bool {
@@ -139,13 +151,22 @@ final class FolderPicker: ObservableObject {
         return true
     }
 
-    private func resolve(_ command: FileCommand, from downloadsDirectory: URL?) {
+    private func resolve(_ command: FileCommand, from downloadsDirectory: URL?, selectedFile: Download? = nil) {
+        highlighted = nil
         transferReview = .resolvingCommand(command.action)
         let bases = self.bases
         let work = Task.detached(priority: .userInitiated) { () throws -> CommandResolution in
-            let files = try Download.list(in: downloadsDirectory).filter { $0.name == command.filename }
-            guard let file = files.first else { throw CommandLookupError.missingFile }
-            guard files.count == 1 else { throw CommandLookupError.ambiguousFile }
+            let file: Download
+            if let selectedFile {
+                file = selectedFile
+            } else {
+                let downloads = try Download.list(in: downloadsDirectory)
+                switch matchSourceFile(command.filename, in: downloads, by: \.name) {
+                case .missing: throw CommandLookupError.missingFile
+                case .choices(let files): return .sources(files)
+                case .unique(let match): file = match
+                }
+            }
             try Task.checkCancellation()
             switch command.action {
             case .rename:
@@ -158,7 +179,7 @@ final class FolderPicker: ObservableObject {
                 break
             }
             let inventory = try DestinationInventory.load(bases: bases, includeSubfolders: true)
-            let destinations = inventory.folders.filter { $0.name == command.targetName }
+            let destinations = matchingFullName(command.targetName, in: inventory.folders, by: \.name)
             guard !destinations.isEmpty else { throw CommandLookupError.missingDestination }
             return .destinations(file, destinations, unavailable: inventory.unavailable)
         }
@@ -166,6 +187,8 @@ final class FolderPicker: ObservableObject {
             let result = await withTaskCancellationHandler { await work.result } onCancel: { work.cancel() }
             guard !Task.isCancelled else { return }
             switch result {
+            case .success(.sources(let files)):
+                transferReview = .choosingSource(command: command, files: files)
             case .success(.review(let plan)):
                 transferReview = .ready(plan)
             case .success(.destinations(let file, let destinations, let unavailable)):
@@ -183,15 +206,21 @@ final class FolderPicker: ObservableObject {
         }
     }
 
-    func reviewCommandDestination(from downloadsDirectory: URL?) {
-        guard case .choosingDestination(_, let source, let action) = transferReview,
-              let folder = matches.first(where: { $0.id == highlighted }) else { return }
-        prepareReview(source, in: folder, from: downloadsDirectory, action: action)
+    func reviewCandidate(from downloadsDirectory: URL?) {
+        guard let highlighted else { return }
+        switch transferReview {
+        case .choosingSource(let command, let files):
+            guard let file = files.first(where: { $0.url.path == highlighted }) else { return }
+            resolve(command, from: downloadsDirectory, selectedFile: file)
+        case .choosingDestination(_, let source, let action):
+            guard let folder = matches.first(where: { $0.id == highlighted }) else { return }
+            prepareReview(source, in: folder, from: downloadsDirectory, action: action)
+        default: return
+        }
     }
 
     private enum CommandLookupError: Error {
         case missingFile
-        case ambiguousFile
         case missingDestination
         case destinationNeedsWriteAccess
     }
@@ -257,6 +286,7 @@ final class FolderPicker: ObservableObject {
     func cancelReview() {
         reviewTask?.cancel()
         reviewTask = nil
+        if isChoosingCandidate { highlighted = nil }
         transferReview = nil
         commandText = nil
     }
@@ -264,9 +294,7 @@ final class FolderPicker: ObservableObject {
     private static func transferMessage(for error: any Error, action: FileCommand.Action, fallback: String) -> String {
         switch error {
         case CommandLookupError.missingFile:
-            "Arquivo não encontrado em Downloads. Confira o nome completo, incluindo a extensão."
-        case CommandLookupError.ambiguousFile:
-            "Há mais de um arquivo com esse nome. Escolha o arquivo pela busca de Downloads."
+            "Arquivo não encontrado em Downloads. Tente outro trecho do nome ou confira a pasta de origem."
         case CommandLookupError.missingDestination:
             "Pasta não encontrada entre os destinos autorizados. Confira o nome ou cadastre a pasta."
         case CommandLookupError.destinationNeedsWriteAccess:
@@ -472,12 +500,20 @@ final class FolderPicker: ObservableObject {
     }
 
     func moveSelection(by step: Int) {
-        guard !matches.isEmpty else { return }
-        guard let index = matches.firstIndex(where: { $0.id == highlighted }) else {
-            highlighted = step < 0 ? matches.last?.id : matches.first?.id
+        if case .choosingSource(_, let files) = transferReview {
+            moveSelection(by: step, in: files, path: \.url.path)
+        } else {
+            moveSelection(by: step, in: matches, path: \.id)
+        }
+    }
+
+    private func moveSelection<Item>(by step: Int, in items: [Item], path: KeyPath<Item, String>) {
+        guard !items.isEmpty else { return }
+        guard let index = items.firstIndex(where: { $0[keyPath: path] == highlighted }) else {
+            highlighted = (step < 0 ? items.last : items.first)?[keyPath: path]
             return
         }
-        highlighted = matches[min(max(index + step, 0), matches.count - 1)].id
+        highlighted = items[min(max(index + step, 0), items.count - 1)][keyPath: path]
     }
 
     func confirmSelection() {
@@ -488,6 +524,38 @@ final class FolderPicker: ObservableObject {
         matches = folders.filter { $0.matches(query) }
         if !matches.contains(where: { $0.id == highlighted }) {
             highlighted = matches.first?.id
+        }
+    }
+}
+
+struct SourceResults: View {
+    @ObservedObject var picker: FolderPicker
+    let files: [Download]
+
+    var body: some View {
+        ScrollViewReader { scroll in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(files) { file in
+                        let selected = picker.highlighted == file.url.path
+                        Button {
+                            picker.highlighted = file.url.path
+                        } label: {
+                            LauncherRow(icon: "doc", title: file.name, detail: file.url.path,
+                                        selected: selected, wrapsText: true)
+                        }
+                        .buttonStyle(.plain)
+                        .help(file.url.path)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .id(file.url.path)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+            }
+            .task(id: picker.highlighted) {
+                if let id = picker.highlighted { scroll.scrollTo(id) }
+            }
         }
     }
 }

@@ -89,6 +89,18 @@ O Stogy é um organizador de arquivos local-first para macOS. Cada versão abaix
 - Xcode 27.2 e `notarytool` 1.1.4 estavam disponíveis. O archive 0.8.0 (1) teve a assinatura local verificada antes e depois de gerar e extrair um ZIP de teste. Foram conferidos binário universal, Hardened Runtime, App Sandbox e macOS mínimo 26.6.
 - O Mac apresentou zero identidades locais **Developer ID Application**. O `syspolicy_check distribution` apontou assinatura ad hoc e ausência de ticket. A assinatura de distribuição, o envio à Apple e a instalação em outro Mac seguem pendentes. O [roteiro da beta](README.md#assinar-e-notarizar-a-beta-no-xcode) cobre a configuração e a verificação seguinte.
 
+### Após a prévia v0.8.0
+
+- INT-01 e INT-03 implementados. Comandos escritos e em linguagem natural compartilham a comparação de nomes completos. O nome literal tem prioridade, destinos empatados exigem escolha e origens empatadas bloqueiam a prévia.
+- Validação no macOS 27.2.1 (arm64) com Xcode 27.2. Build Debug e 76 testes do StogyCore passaram. O smoke do painel verificou acentos, caixa, prioridade literal, seleção de destino, bloqueio de origem ambígua e Esc com arquivos fictícios. A primeira execução parou no cenário de renomeação em linguagem natural e a repetição em terminal dedicado passou. A rota de linguagem natural foi testada com interpretação injetada.
+
+- INT-05 implementado para mover, copiar, renomear e enviar ao Lixo. Enter aceita nomes completos com espaços e aspas opcionais em cada nome. Se houver mais de uma divisão possível com “para”, o painel pede aspas e permite editar o comando com Esc.
+- Validação do INT-05 no Mac com arquivos fictícios e Lixo simulado. Build Debug, 80 testes do StogyCore e seis smoke tests passaram. No painel, `mova P2.JPEG para fisico química` abriu a prévia de `p2.jpeg` em `Físico Química`. Os testes também cobriram T05 e T06, aspas tipográficas, correção de entrada incompleta e bloqueio de confirmação pelo Enter simples.
+
+- INT-02 ampliado implementado. Em Downloads, a busca prioriza o nome completo e depois o nome sem a última extensão. Empates e trechos parciais, mesmo com uma única sugestão, exigem escolha com ↑/↓ e Enter antes da prévia. Se o destino também for ambíguo, a escolha da pasta vem em seguida. Esc descarta a seleção e permite editar o pedido. Mover e copiar preservam o nome real. Renomear usa o novo nome exatamente como informado.
+- Validação do INT-02 com arquivos fictícios e Lixo simulado no Mac. Build Debug, 83 testes do StogyCore e seis testes de integração passaram na rodada final. T03, T04 e T29 cobriram nome-base único, empate entre extensões e nomes com pontos. O painel também verificou a seleção entre `p2_25.jpeg` e `p2_2027.jpeg`, pastas homônimas, cancelamento, renomeação sem extensão no destino e cópia só após aprovação. A primeira execução parou por falta de foco no campo de destino antes desses cenários. A repetição e a rodada final passaram.
+- Em uma verificação separada com Foundation Models, o interpretador anterior recusou `Copie p2_25 para Compiladores` com e sem ponto final. Após incluir um exemplo sem extensão nas instruções, os cinco pedidos fictícios de movimentação e cópia produziram as ações e os candidatos esperados. Essa amostra usou texto, sem executar operações.
+
 ### Checklist para lançar a v1.0 no GitHub
 
 - [ ] Ajustar a versão do app para `1.0.0` e identificar o commit exato usado para gerar o binário validado.

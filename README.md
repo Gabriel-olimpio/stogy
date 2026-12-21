@@ -47,16 +47,20 @@ Use **⌘F** ou clique em **Pastas autorizadas**. Digite parte do nome ou da ext
 
 ### Organizar um arquivo de Downloads
 
-Para mover manualmente, filtre os arquivos no campo principal, escolha um com **Enter** e selecione uma pasta autorizada. Você também pode digitar um comando com o nome completo entre aspas.
+Para mover manualmente, filtre os arquivos no campo principal, escolha um com **Enter** e selecione uma pasta autorizada. Na prévia v0.8.0, os comandos escritos usam nomes completos entre aspas.
+
+Na versão em desenvolvimento, digite o nome completo, o nome sem a última extensão ou um trecho do nome do arquivo. As aspas são opcionais, mesmo com espaços. Se um nome tiver a palavra `para`, coloque esse nome entre aspas.
 
 ```text
-mova "Relatório.pdf" para "Receitas"
-copie "Relatório.pdf" para "Receitas"
-renomeie "Relatório.pdf" para "Relatório final.pdf"
-envie "Relatório.pdf" ao Lixo
+mova p2 para Físico Química
+copie "Relatório para Ana.pdf" para Projetos da equipe
+renomeie Relatório.pdf para “Relatório final.pdf”
+envie Rascunho antigo.txt ao Lixo
 ```
 
-Pressione **Enter** para revisar o comando. Se houver pastas homônimas, escolha pelo caminho. Use o botão da ação para confirmar. **⌘Enter** também confirma mover, copiar ou renomear. O envio ao Lixo exige o botão **Enviar 1 arquivo ao Lixo**. **Esc** volta à edição.
+Pressione **Enter** para revisar o comando. O Stogy procura primeiro o nome completo e depois o nome sem a última extensão (`aula.v2` em `aula.v2.pdf`). Se houver empate ou apenas correspondências parciais, escolha com **↑/↓** e pressione **Enter**. Por exemplo, `p2` pode sugerir `p2_25.jpeg` e `p2_2027.jpeg`. Até uma sugestão parcial única exige escolha. Se houver pastas homônimas, escolha pelo caminho.
+
+Confira a prévia. Mover e copiar preservam o nome real. Ao renomear, escreva o novo nome inteiro, incluindo a extensão desejada. Use o botão da ação para confirmar. **⌘Enter** também confirma mover, copiar ou renomear. O envio ao Lixo exige o botão **Enviar 1 arquivo ao Lixo**. **Esc** volta à edição.
 
 ### Ditar ou escrever em linguagem natural
 

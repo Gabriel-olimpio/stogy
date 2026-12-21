@@ -15,11 +15,11 @@ enum NaturalTransferError: LocalizedError {
         case .unsupportedRequest:
             "Peça para mover, copiar, renomear ou enviar ao Lixo um único arquivo de Downloads."
         case .needsNames(.rename):
-            "Escreva o nome atual e o novo nome do arquivo, com as extensões desejadas."
+            "Informe parte do nome atual e o novo nome completo, com a extensão desejada."
         case .needsNames(.trash):
-            "Informe o nome completo de um único arquivo de Downloads que deseja enviar ao Lixo."
+            "Informe o nome ou parte do nome de um único arquivo de Downloads para enviar ao Lixo."
         case .needsNames:
-            "Escreva o nome completo de um arquivo, incluindo a extensão se houver, e o nome da pasta de destino."
+            "Informe o nome ou parte do nome do arquivo e a pasta de destino."
         case .unsupportedInput:
             "Escreva um pedido curto em uma linha, usando apenas nomes de arquivo e pasta no lugar de caminhos."
         }
@@ -44,7 +44,7 @@ enum NaturalTransferInterpreter {
         let operations: [Operation]
         @Guide(description: "Verdadeiro somente se o texto declara que o arquivo sai de outra pasta, como 'de Documentos'. Falso para Downloads, origem omitida ou mera menção ao destino.")
         let explicitSourceOutsideDownloads: Bool
-        @Guide(description: "Nomes completos dos arquivos solicitados, inclusive alternativas. Sem nomes inventados.")
+        @Guide(description: "Nomes ou trechos de nomes dos arquivos como escritos, inclusive alternativas. Preserve a ausência de extensão.")
         let filenames: [String]
         @Guide(description: "Para renomear, copie cada novo nome inteiro, incluindo espaços internos e extensão. Para mover ou copiar, copie os nomes das pastas de destino. Em trash, devolva uma lista vazia. Inclua alternativas quando houver destinos ou nomes novos.")
         let targetNames: [String]
@@ -72,6 +72,7 @@ enum NaturalTransferInterpreter {
             A origem é de onde o arquivo sai. Se o pedido só dá o destino, marque
             explicitSourceOutsideDownloads como falso. Não use o destino como origem.
             - "Guarde receita.pdf em Bolos." → move, false, [receita.pdf], [Bolos]
+            - "Copie notas_03 para Projetos." → copy, false, [notas_03], [Projetos]
             - "Preciso de uma cópia de receita.pdf na pasta Bolos." → copy, false, [receita.pdf], [Bolos]
             - "Mude o nome de minuta.txt para minuta aprovada.txt." → rename, false, [minuta.txt], [minuta aprovada.txt]
             - "Mova extrato.txt para a Lixeira." → trash, false, [extrato.txt], []

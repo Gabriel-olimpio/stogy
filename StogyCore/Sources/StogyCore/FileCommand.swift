@@ -41,13 +41,16 @@ public struct FileCommand: Equatable, Sendable {
         }
     }
 
+    // Each operand has its own delimiters. A bare name can contain spaces but no stray quotes.
+    private static let operand = #""[^"]+"|“[^”]+”|[^"“” \t]+(?: +[^"“” \t]+)*?"#
+
     private static let syntax = try? NSRegularExpression(
-        pattern: #"\A[a-z]+[ \t]+(?:"([^"]+)"|“([^”]+)”)[ \t]+para[ \t]+(?:"([^"]+)"|“([^”]+)”)\z"#,
+        pattern: #"\A[a-z]+[ \t]+(\#(operand))[ \t]+para[ \t]+(\#(operand))\z"#,
         options: .caseInsensitive
     )
 
     private static let trashSyntax = try? NSRegularExpression(
-        pattern: #"\A[a-z]+[ \t]+(?:"([^"]+)"|“([^”]+)”)[ \t]+(?:ao|para[ \t]+o)[ \t]+lixo\z"#,
+        pattern: #"\A[a-z]+[ \t]+(\#(operand))[ \t]+(?:ao|para[ \t]+o)[ \t]+lixo\z"#,
         options: .caseInsensitive
     )
 
@@ -59,15 +62,29 @@ public struct FileCommand: Equatable, Sendable {
         guard let match = syntax?.firstMatch(in: command, range: fullRange) else {
             throw ParseError.invalidSyntax
         }
-        func capturedName(_ straight: Int, _ curly: Int) -> Substring? {
-            let range = Range(match.range(at: straight), in: command) ?? Range(match.range(at: curly), in: command)
-            return range.map { command[$0] }
+        func capturedName(_ index: Int) throws -> String {
+            guard let range = Range(match.range(at: index), in: command) else { throw ParseError.invalidSyntax }
+            let name = command[range]
+            if name.first == "\"" || name.first == "“" {
+                return String(name.dropFirst().dropLast())
+            }
+
+            // Require quotes to disambiguate a second separator, alternatives or a list of files.
+            let words = name.lowercased().split(separator: " ")
+            if action != .trash && words.contains("para") { throw ParseError.invalidSyntax }
+            if words.contains("ou") { throw ParseError.invalidSyntax }
+            for index in words.indices.dropFirst().dropLast() where words[index] == "e" {
+                let next = String(words[index + 1])
+                if words[index - 1].contains(".") || Self.action(in: next) != nil
+                    || ["apague", "exclua", "substitua", "depois"].contains(next) {
+                    throw ParseError.invalidSyntax
+                }
+            }
+            return String(name)
         }
-        let target = action == .trash ? Substring("Lixo") : capturedName(3, 4)
-        guard let file = capturedName(1, 2), let target else {
-            throw ParseError.invalidSyntax
-        }
-        try self.init(action: action, filename: String(file), targetName: String(target))
+        let file = try capturedName(1)
+        let target = action == .trash ? "Lixo" : try capturedName(2)
+        try self.init(action: action, filename: file, targetName: target)
     }
 
     public init(action: Action, filename: String, targetName: String) throws {

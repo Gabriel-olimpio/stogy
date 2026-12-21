@@ -1,6 +1,14 @@
 # Changelog do Stogy
 
-## Em desenvolvimento · v0.8
+## Em desenvolvimento
+
+- Os comandos aceitam nomes de arquivo sem extensão ou parciais. As setas e Enter permitem escolher o arquivo antes de revisar a ação, inclusive quando também é preciso escolher a pasta de destino.
+
+- O launcher aceita comandos escritos com ou sem aspas em cada nome, inclusive nomes com espaços. Enter abre a prévia. Se a divisão entre os nomes for ambígua, o painel orienta a usar aspas.
+
+- Comandos encontram arquivos e pastas pelo nome completo mesmo com diferenças de acentos e maiúsculas. O nome exato tem prioridade e empates exigem seleção.
+
+## v0.8.0 · Prévia em código-fonte
 
 - Identificada a versão 0.8.0 no app e preparado o archive Release local para a beta privada, com verificação da assinatura e das permissões.
 
