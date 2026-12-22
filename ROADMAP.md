@@ -123,6 +123,35 @@ O Stogy é um organizador de arquivos local-first para macOS. Cada versão abaix
 
 O caso `Please move receita.pdf from Desktop to Bolos.` passou indevidamente pela interpretação anterior e agora foi recusado. O teste do modelo não acessa arquivos. A amostra inclui regressões em pedidos válidos, como `Please change the name of guia.pdf to Guia final.pdf.`. O modelo recusou `Move p2.jpeg to Compiladores` nas duas rodadas. O comando escrito com Enter passou no painel. Para formatos conhecidos, preferir Enter. A precisão da linguagem natural ainda exige trabalho no AI-01 antes da v1.0.
 
+### AI-01 · Interpretação híbrida em português e inglês
+
+Em **⌥Enter**, o interpretador reconhece verbos, expressões de cortesia e conectivos comuns e reaproveita o parser de `FileCommand`. Aspas preservam nomes que contêm palavras do comando. Um conflito detectado pelas regras interrompe a interpretação para edição. Só uma formulação desconhecida segue para o Foundation Models local. As duas rotas validam ação e nomes contra o texto original. **Enter** mantém os comandos escritos. A resolução de caminhos, a escolha de candidatos, a prévia e a execução aprovada continuam independentes da IA.
+
+**Comparação no Mac em 21/12/2026.** Apple M1, macOS 27.3, Xcode e SDK macOS 27.2. `SystemLanguageModel.default` disponível, com suporte informado para pt-BR e en-US. Os [83 pedidos fictícios](Tests/NaturalTransferSmoke.swift) do INT-04 foram repetidos sem consultar o sistema de arquivos. Um acerto válido exige igualdade da ação, arquivo e destino ou novo nome. As recusas corretas são contadas à parte. O [README](README.md#desenvolvimento) mostra como repetir a comparação com `--model-only` e `--with-model`.
+
+| Idioma e rota | Mover | Copiar | Renomear | Lixo | Recusas | Chamadas ao modelo | Mediana | p95 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| PT-BR · INT-04 | 5/10 | 6/8 | 5/8 | 5/8 | 25/25 | 59 | 2.614 ms | 5.821 ms |
+| PT-BR · Híbrido 1 | 10/10 | 8/8 | 8/8 | 8/8 | 25/25 | 2 | 1,29 ms | 3 ms |
+| PT-BR · Híbrido 2 | 10/10 | 8/8 | 8/8 | 8/8 | 25/25 | 2 | 1,39 ms | 3 ms |
+| EN · INT-04 | 1/3 | 2/3 | 1/2 | 2/3 | 13/13 | 24 | 2.424 ms | 3.112 ms |
+| EN · Híbrido 1 | 3/3 | 3/3 | 2/2 | 3/3 | 13/13 | 1 | 0,74 ms | 3 ms |
+| EN · Híbrido 2 | 3/3 | 3/3 | 2/2 | 3/3 | 13/13 | 1 | 0,72 ms | 2 ms |
+
+- Acertos válidos passaram de 27/45 para 45/45. As recusas permaneceram em 38/38. As regras decidiram 80/83 casos. O modelo recebeu `Na pasta Receitas, guarde bolo.txt.` e duas perguntas sobre tamanho de arquivo, que recusou.
+- `Move p2.jpeg to Compiladores` e `Please change the name of guia.pdf to Guia final.pdf.` passaram a produzir a intenção esperada. As duas rodadas exploratórias acertaram 82/83. A falha em `Dê o nome guia-final.md ao arquivo guia.md.` motivou uma regra para o novo nome antes do atual. A amostra orientou os ajustes, portanto o resultado mede regressões nesse conjunto. Ampliar a avaliação com frases inéditas antes da v1.0.
+- Tempos só da interpretação, com pedidos válidos e recusas. Como menos de 5% dos pedidos foram delegados, o p95 híbrido deixa de fora as consultas mais lentas. Frases livres ainda dependem do modelo e podem levar segundos. Não foram isolados o carregamento a frio, o consumo de energia e a memória. A decisão é manter o modelo local como complemento das regras, sem outro runtime.
+- Validação com arquivos fictícios em pastas temporárias e Lixo simulado. Build Debug, 86 testes do StogyCore e seis testes de integração. O teste do painel apresentou falhas intermitentes de tempo de resolução e filtro. Passou duas vezes seguidas após aguardar a listagem e o filtro e editar o próximo pedido com Esc, mantendo o painel aberto entre comandos. Foram exercitados seleção de origem e destino ambíguos, prévia com nome atual e novo, Esc, cópia após ⌘Enter e Lixo apenas pelo botão. Também foram verificados pedidos fora da amostra e indisponibilidade simulada do modelo. Não houve teste de voz com microfone nesta etapa.
+- Correção de regressão em ⌥Enter. O filtro de origem interpretava `de o nome` como uma origem externa. Com nomes fictícios, `de`, `DE` e `Dê` produziram a mesma renomeação sem IA. As 80 decisões locais passaram e as três delegações permaneceram iguais. A prévia preservou `Avaliação final.jpeg`, e Esc manteve o original. O teste gráfico passou na repetição após uma falha de entrada do filtro de Downloads.
+
+### PERM-02 · Gerenciamento de pastas autorizadas
+
+- **Configurar pastas** mostra Downloads como origem e as pastas de busca e destino por caminho. O seletor nativo aceita múltiplas pastas. Cada cadastro mantém ID e bookmark próprios. Repetições são sinalizadas sem descartar as novas seleções válidas. Reautorizar exige o mesmo caminho. Revogar remove apenas o registro no Stogy e preserva arquivos e acessos independentes, inclusive os concedidos por uma pasta superior.
+- Em destino ausente, **Autorizar destino…** exige seleção explícita de uma pasta com o nome pedido. Cancelar conserva o texto. Autorizar volta à edição, sem executar nem aprovar. A prévia continua mostrando os caminhos, e a confirmação reabre os escopos de origem e destino. Downloads permanece a origem das operações até OPS-01.
+- Busca e destinos incluem subpastas pelos critérios existentes. Falhas de resolução ou volumes desconectados deixam o registro indisponível, com opção de reautorizar ou revogar. Um registro ilegível pode ser revogado e cadastrado de novo. Sem abertura automática de volumes ou permissões adicionais. iCloud, unidades externas, pastas protegidas e reinício do Mac continuam pendentes de validação.
+- Mac, build Debug com App Sandbox, 86 testes do StogyCore e seis testes de integração com diretórios temporários, arquivos fictícios e Lixo simulado. O painel verificou abertura e cancelamento do seletor múltiplo e do seletor único contextual. As seleções de teste foram entregues ao código de cadastro. Cobertos nomes iguais, duplicação, reabertura, troca de caminho recusada, autorização contextual com o texto preservado, cadastro corrompido e revogação entre prévia e confirmação sem movimentação. Houve uma espera excedida no teste novo e uma falha intermitente ao cancelar o diálogo de conflito. Duas repetições completas do painel passaram em sequência.
+- Prova temporária assinada localmente com App Sandbox e o mesmo armazenamento. O macOS abriu duas pastas fictícias homônimas no primeiro processo. Um segundo processo, sem nova seleção, leu cada arquivo apenas dentro do respectivo escopo. Após revogar uma pasta, o outro acesso permaneceu válido e uma pasta vizinha continuou bloqueada. A prova usou a abertura pelo sistema. A seleção manual na versão distribuída segue pendente.
+
 ### Checklist para lançar a v1.0 no GitHub
 
 - [ ] Ajustar a versão do app para `1.0.0` e identificar o commit exato usado para gerar o binário validado.

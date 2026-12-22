@@ -51,11 +51,118 @@ enum NaturalTransferInterpreter {
     }
 
     static func interpret(_ request: String) async throws -> FileCommand {
+        try await interpret(request, fallback: interpretWithModel)
+    }
+
+    static func interpret(
+        _ request: String, fallback: (String) async throws -> FileCommand
+    ) async throws -> FileCommand {
+        try Task.checkCancellation()
         let text = request.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, text.utf8.count <= 2048, !text.contains("/"),
               !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else {
             throw NaturalTransferError.unsupportedInput
         }
+        if let command = try localCommand(text) { return command }
+        try Task.checkCancellation()
+        return try await fallback(text)
+    }
+
+    private static let unsupported = #"\b(?:não|nunca|not|never|don['’]t|do\s+not|permanent\p{L}*|definitiv\p{L}*|irrevers\p{L}*|para\s+sempre|de\s+vez|forever|esvazi(?:e|ar|ando)|empty|todos|todas|all|every|files|folders|arquivos|pastas|(?:last|latest|últimos|últimas)\s+\w+)\b"#
+    private static let otherSource = #"\b(?:from|da\s+pasta)\s+(?!(?:(?:the|de)\s+)?["“]?downloads\b)\S"#
+
+    // Only an unknown phrasing may fall back to the model. Never retry an unsafe request.
+    private static func localCommand(_ text: String) throws -> FileCommand? {
+        let options: String.CompareOptions = [.regularExpression, .caseInsensitive]
+        let quoted = #""[^"]+"|“[^”]+”"#
+        let instruction = text.replacingOccurrences(of: quoted, with: "ITEM", options: .regularExpression)
+        let blocked = [
+            unsupported, otherSource,
+            #"["“”;]|\b(?:nao|without|sem|esvazi\p{L}*|últim[oa]s|last|latest)\b"#,
+            #"\b(?:esse|este|aquele)\s+arquivo\b|\b(?:this|that)\s+(?:file|one)\b"#,
+            #"\b(?:trash|delete|send|move|copy)\s+(?:the\s+)?folder\b|\b(?:apague|exclua|envie|mova|copie)\s+(?:a|uma|essa)\s+pasta\b"#,
+            #"^de\s+(?!downloads\b|o\s+nome\s+)\S|\b(?:delete|trash|rename)\b.*\bin\s+(?!downloads\b)"#,
+            #"\b(?:depois|then|and|e|ou|or)\b"#,
+            #"\.\w+\s+de\s+(?!downloads\b)\S"#
+        ]
+        guard !blocked.contains(where: { instruction.range(of: $0, options: options) != nil }) else {
+            throw NaturalTransferError.unsupportedRequest
+        }
+
+        // Remove sentence framing at the edges only, leaving quoted names untouched.
+        var body = text.replacingOccurrences(of: #"(?:,\s*(?:por favor|please))?[.?!]?$"#, with: "", options: options)
+        let lead = #"^(?:por favor,?|please,?|(?:você\s+)?pode|quero|queria|preciso de|gostaria de|(?:can|could|would) you(?: please)?|de downloads,)\s+"#
+        body = body.replacingOccurrences(of: lead, with: "", options: options)
+        // Connector words inside quoted names are literal, even when the new name comes first.
+        func split(_ operands: String, on connector: String, action: FileCommand.Action) throws -> (String, String) {
+            let regex = try NSRegularExpression(pattern: quoted + "|(" + connector + ")", options: .caseInsensitive)
+            let separators = regex.matches(in: operands, range: NSRange(operands.startIndex..., in: operands))
+                .compactMap { Range($0.range(at: 1), in: operands) }
+            guard separators.count == 1, let range = separators.first else {
+                throw NaturalTransferError.needsNames(action)
+            }
+            return (String(operands[..<range.lowerBound]), String(operands[range.upperBound...]))
+        }
+        if let prefix = body.range(of: #"^(?:d[eê]|dar|atribua|atribuir)\s+o\s+nome\s+"#, options: options) {
+            let (newName, file) = try split(String(body[prefix.upperBound...]), on: #"\s+ao arquivo\s+"#, action: .rename)
+            body = "renomeie \(file) para \(newName)"
+        }
+        let verbs: [(pattern: String, canonical: String)] = [
+            (#"copie|copiar|duplique|(?:faça |deixe |colocar )?uma cópia de"#, "copie"),
+            (#"mova|mover|guarde|guardar|coloque|colocar|leve|passe|mande|mandar|jogue|transfira|transferir"#, "mova"),
+            (#"move|transfer|put"#, "move"),
+            (#"copy|duplicate|make a copy of"#, "copy"),
+            (#"renomeie|renomear|(?:mude|mudar|trocar|troque|altere|alterar) o nome (?:de|do arquivo)"#, "renomeie"),
+            (#"rename|change the name of"#, "rename"),
+            (#"exclua|excluir|apague|apagar|descartar"#, "exclua"),
+            (#"delete|trash"#, "delete"),
+            (#"envie|enviar"#, "envie"),
+            (#"send"#, "send")
+        ]
+        for (pattern, verb) in verbs {
+            guard let prefix = body.range(of: "^(?:\(pattern))\\s+", options: options) else { continue }
+            var operands = String(body[prefix.upperBound...])
+            operands = operands.replacingOccurrences(of: #"^(?:o arquivo(?: de downloads)?|the file)\s+"#, with: "", options: options)
+            guard let action = FileCommand.action(in: verb) else { continue }
+            if operands.replacingOccurrences(of: quoted, with: "", options: .regularExpression).contains(",") {
+                throw NaturalTransferError.unsupportedRequest
+            }
+            let english = ["move", "copy", "rename", "send", "delete"].contains(verb)
+            let separator = english ? " to " : " para "
+            let connector: String
+            switch verb {
+            case "mova", "copie":
+                if verb == "copie" {
+                    operands = operands.replacingOccurrences(of: #"\s+mantendo o original$"#, with: "", options: options)
+                }
+                connector = #"\s+(?:para(?: a pasta)?|na pasta|em|dentro de)\s+"#
+            case "move", "copy":
+                connector = #"\s+(?:to|into|in)(?: the folder)?\s+"#
+            case "renomeie": connector = #"\s+(?:para|como)\s+"#
+            case "rename": connector = #"\s+(?:to|as)\s+"#
+            default: connector = ""
+            }
+            let trash = #"\s+(?:ao lixo|para (?:o lixo|a lixeira)|pro lixo|no lixo|na lixeira)$"#
+            if ["mova", "envie", "exclua"].contains(verb), let end = operands.range(of: trash, options: options) {
+                operands.replaceSubrange(end, with: " ao Lixo")
+                body = "envie " + operands
+            } else {
+                if !connector.isEmpty {
+                    let (file, target) = try split(operands, on: connector, action: action)
+                    operands = file + separator + target
+                }
+                body = verb + " " + operands
+            }
+            guard let command = try? FileCommand(parsing: body) else {
+                throw NaturalTransferError.unsupportedRequest
+            }
+            return try validatedTransfer(action: command.action, filename: command.filename,
+                                         targetName: command.action == .trash ? nil : command.targetName, in: text)
+        }
+        return nil
+    }
+
+    static func interpretWithModel(_ text: String) async throws -> FileCommand {
         guard #available(macOS 26.0, *) else { throw NaturalTransferError.unavailable }
         let model = SystemLanguageModel.default
         guard model.isAvailable else { throw NaturalTransferError.unavailable }
@@ -156,8 +263,6 @@ enum NaturalTransferInterpreter {
         if instruction.range(of: #"\b(?:ou|or)\b"#, options: options) != nil {
             throw NaturalTransferError.needsNames(action)
         }
-        let unsupported = #"\b(?:não|nunca|not|never|don['’]t|do\s+not|permanent\p{L}*|definitiv\p{L}*|irrevers\p{L}*|para\s+sempre|de\s+vez|forever|esvazi(?:e|ar|ando)|empty|todos|todas|all|every|files|folders|arquivos|pastas|(?:last|latest|últimos|últimas)\s+\w+)\b"#
-        let otherSource = #"\b(?:from|da\s+pasta)\s+(?!(?:(?:the|de)\s+)?["“]?downloads\b)\S"#
         if instruction.range(of: unsupported, options: options) != nil
             || instruction.range(of: otherSource, options: options) != nil
             || instruction.range(of: #"\b(?:and|e|then|depois)\b"#, options: options) != nil {

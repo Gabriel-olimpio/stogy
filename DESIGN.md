@@ -76,6 +76,12 @@ O idioma do comando independe da interface. Mostre um exemplo de sintaxe no idio
 
 Quando faltar uma autorização válida, mantenha o campo de comandos, **Pastas autorizadas** e **Configurar pastas** disponíveis. Mostre uma explicação breve e a ação **Autorizar Downloads**. Enter abre o seletor de pastas do macOS. Cancelar preserva o texto. Após a autorização, recarregue a lista com o filtro atual e devolva o foco ao campo. A abertura do launcher com permissão válida dispensa o seletor.
 
+#### Configurar pastas
+
+Separar a origem Downloads das pastas de busca e destino. Manter o título e o rodapé fixos, com lista rolável, nomes, caminhos e avisos para cadastros indisponíveis ou apenas de leitura. Cada acesso tem sua própria ação de revogação. Explicar a cobertura de subpastas e autorizações sobrepostas.
+
+**Adicionar pastas…** ou **⌘O** abre o seletor múltiplo do macOS. A reautorização e **Autorizar destino…** usam seleção única. Em destino ausente, oferecer edição, configuração e autorização contextual. Cancelar mantém o pedido. Autorizar devolve o texto ao campo com foco para uma nova revisão. Nunca confirmar automaticamente.
+
 #### Busca por nome em pastas autorizadas
 
 O botão **Pastas autorizadas** e o atalho **⌘F** abrem a busca no mesmo painel. Mantenha o campo focado e mostre o nome e a pasta de cada resultado, inclusive para arquivos homônimos. As setas selecionam. **Enter** ou **Mostrar no Finder** revela o resultado com o acesso e a identidade revalidados. **Esc** retorna ao campo de comandos. Indique quando alguma pasta não pôde ser consultada e ofereça acesso a **Configurar pastas**.
@@ -112,7 +118,7 @@ Título: “Mover 128 arquivos para o Lixo?”. Exibir pasta, quantidade, alcanc
 
 ### 3.5 Processing / Execution
 
-O fluxo de linguagem natural para mover, copiar, renomear ou enviar um arquivo ao Lixo começa em **Interpretar pedido** ou **⌥Enter**. Exibir o pedido original durante a interpretação e mostrar os caminhos resolvidos na prévia. Se o modelo estiver indisponível ou faltar informação no pedido, oferecer a volta para edição. Distinguir interpretação, busca e execução. `ProgressView` indeterminado enquanto não houver progresso mensurável; contador n/m quando houver. Desabilitar envio duplicado. Ações disponíveis dependem do estado. Cancelar interpretação quando suportado; cancelar execução só se o núcleo suportar, explicando que operações concluídas permanecem. Não mostrar porcentagem falsa.
+O fluxo de linguagem natural para mover, copiar, renomear ou enviar um arquivo ao Lixo começa em **Interpretar pedido** ou **⌥Enter**. Exibir o pedido original durante a interpretação e mostrar os caminhos resolvidos na prévia. Reconhecer formas conhecidas em português e inglês mesmo sem o modelo. Para frases livres, consultar o modelo local. Se ele for necessário e estiver indisponível, ou se o pedido for incompleto ou conflitante, oferecer a volta para edição. Manter a mesma escolha de candidatos e confirmação em ambas as rotas. Distinguir interpretação, busca e execução. `ProgressView` indeterminado enquanto não houver progresso mensurável; contador n/m quando houver. Desabilitar envio duplicado. Ações disponíveis dependem do estado. Cancelar interpretação quando suportado; cancelar execução só se o núcleo suportar, explicando que operações concluídas permanecem. Não mostrar porcentagem falsa.
 
 ### 3.6 Result / Error
 

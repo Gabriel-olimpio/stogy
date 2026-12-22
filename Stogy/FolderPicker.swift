@@ -60,7 +60,11 @@ final class FolderPicker: ObservableObject {
             guard let base = bases.first(where: { $0.id == id }), base.allowsWriting else {
                 throw CommandLookupError.destinationNeedsWriteAccess
             }
-            return try base.withAccess(operation)
+            guard let root = try? base.openScope() else {
+                throw CommandLookupError.destinationNeedsWriteAccess
+            }
+            defer { root.stopAccessingSecurityScopedResource() }
+            return try operation(root)
         }
     }
 
@@ -76,6 +80,7 @@ final class FolderPicker: ObservableObject {
         case resolvingCommand(FileCommand.Action)
         case choosingSource(command: FileCommand, files: [Download])
         case choosingDestination(name: String, source: Download, action: FileCommand.Action)
+        case missingDestination(String)
         case preparing
         case ready(ReviewedTransfer)
         case executing(FileCommand.Action)
@@ -90,6 +95,7 @@ final class FolderPicker: ObservableObject {
     @Published private(set) var loading = false
     @Published var highlighted: String?
     @Published var chosen: DestinationFolder?
+    @Published private(set) var downloadsStatus: DownloadsAccess.Status?
     @Published var settingsError: String?
     @Published var moveError: String?
     @Published private(set) var moving = false
@@ -180,7 +186,6 @@ final class FolderPicker: ObservableObject {
             }
             let inventory = try DestinationInventory.load(bases: bases, includeSubfolders: true)
             let destinations = matchingFullName(command.targetName, in: inventory.folders, by: \.name)
-            guard !destinations.isEmpty else { throw CommandLookupError.missingDestination }
             return .destinations(file, destinations, unavailable: inventory.unavailable)
         }
         reviewTask = Task {
@@ -193,7 +198,9 @@ final class FolderPicker: ObservableObject {
                 transferReview = .ready(plan)
             case .success(.destinations(let file, let destinations, let unavailable)):
                 self.unavailable = unavailable
-                if destinations.count == 1, let folder = destinations.first {
+                if destinations.isEmpty {
+                    transferReview = .missingDestination(command.targetName)
+                } else if destinations.count == 1, let folder = destinations.first {
                     prepareReview(file, in: folder, action: command.action)
                 } else {
                     matches = destinations
@@ -221,7 +228,6 @@ final class FolderPicker: ObservableObject {
 
     private enum CommandLookupError: Error {
         case missingFile
-        case missingDestination
         case destinationNeedsWriteAccess
     }
 
@@ -230,7 +236,7 @@ final class FolderPicker: ObservableObject {
     ) {
         chosen = folder
         guard let base = bases.first(where: { $0.id == folder.baseID }), base.allowsWriting else {
-            transferReview = .failed("Recadastre a pasta de destino para autorizar o acesso de escrita.")
+            transferReview = .failed("Reautorize a pasta de destino em Configurar pastas e revise a operação novamente.")
             return
         }
         transferReview = .preparing
@@ -305,10 +311,8 @@ final class FolderPicker: ObservableObject {
             failure.localizedDescription
         case CommandLookupError.missingFile:
             "Arquivo não encontrado em Downloads. Tente outro trecho do nome ou confira a pasta de origem."
-        case CommandLookupError.missingDestination:
-            "Pasta não encontrada entre os destinos autorizados. Confira o nome ou cadastre a pasta."
         case CommandLookupError.destinationNeedsWriteAccess:
-            "Recadastre a pasta de destino para autorizar o acesso de escrita."
+            "Reautorize a pasta de destino em Configurar pastas e revise a operação novamente."
         case MoveError.destinationOccupied:
             action == .rename
                 ? "Já existe um item com esse nome na pasta. Escolha outro nome."
@@ -425,27 +429,77 @@ final class FolderPicker: ObservableObject {
         refreshBases()
     }
 
-    func register(_ url: URL, replacing id: UUID?) {
-        let path = url.standardizedFileURL.path
-        guard !bases.contains(where: { $0.path == path && $0.id != id }) else {
-            settingsError = "Essa pasta já está cadastrada."
-            return
-        }
+    func authorizeDownloads(_ url: URL) {
+        guard screen == .settings, !moving else { return }
         do {
-            let legacy = FolderBase.load(from: defaults)
-            let identifier = id ?? UUID()
-            try bookmarks.save(url, as: identifier)
-            if legacy.contains(where: { $0.id == identifier }) {
-                try FolderBase.save(legacy.filter { $0.id != identifier }, in: defaults)
-            }
-            refreshBases()
-            reload()
+            try downloadsAccess.authorize(url)
+            settingsError = nil
+            downloadsStatus = .available
         } catch {
-            settingsError = "Não foi possível guardar o acesso a essa pasta."
+            settingsError = (error as? DownloadsAccess.Failure)?.localizedDescription
+                ?? "Não foi possível autorizar Downloads."
         }
     }
 
+    func revokeDownloads() {
+        guard screen == .settings, !moving else { return }
+        do {
+            try downloadsAccess.revoke()
+            settingsError = nil
+            downloadsStatus = .notAuthorized
+        } catch {
+            settingsError = "Não foi possível revogar o acesso a Downloads."
+        }
+    }
+
+    func register(_ url: URL, replacing id: UUID?) {
+        register([url], replacing: id)
+    }
+
+    func register(_ urls: [URL], replacing id: UUID? = nil) {
+        guard !moving, !urls.isEmpty, id == nil || urls.count == 1 else { return }
+        var paths = Set(bases.filter { $0.id != id }.map(\.path))
+        var errors: [String] = []
+        for url in urls {
+            let path = url.standardizedFileURL.path
+            if let id, !bases.contains(where: { $0.id == id && $0.path == path }) {
+                errors.append("Selecione a mesma pasta. Para outro caminho, adicione uma nova autorização.")
+                continue
+            }
+            guard paths.insert(path).inserted else {
+                errors.append("Já autorizada: \(path)")
+                continue
+            }
+            do {
+                let identifier = id ?? UUID()
+                try bookmarks.save(url, as: identifier)
+                if let id {
+                    let legacy = FolderBase.load(from: defaults)
+                    if legacy.contains(where: { $0.id == id }) {
+                        try FolderBase.save(legacy.filter { $0.id != id }, in: defaults)
+                    }
+                }
+            } catch {
+                errors.append("Não foi possível autorizar \(path).")
+            }
+        }
+        refreshBases()
+        if !errors.isEmpty { settingsError = errors.joined(separator: "\n") }
+        reload()
+    }
+
+    func authorizeDestination(_ url: URL) {
+        guard case .missingDestination(let name) = transferReview, !moving else { return }
+        guard !matchingFullName(name, in: [url], by: \.lastPathComponent).isEmpty else {
+            transferReview = .failed("Escolha a pasta “\(name)”. Nenhuma autorização foi salva.")
+            return
+        }
+        let existing = bases.first { $0.path == url.standardizedFileURL.path }
+        register(url, replacing: existing?.id)
+    }
+
     func remove(_ base: FolderBase) {
+        guard !moving else { return }
         do {
             let legacy = FolderBase.load(from: defaults)
             if legacy.contains(where: { $0.id == base.id }) {
@@ -455,7 +509,7 @@ final class FolderPicker: ObservableObject {
             refreshBases()
             reload()
         } catch {
-            settingsError = "Não foi possível remover a pasta da lista."
+            settingsError = "Não foi possível revogar o acesso à pasta."
         }
     }
 
@@ -476,7 +530,9 @@ final class FolderPicker: ObservableObject {
         matches = []
         highlighted = nil
         chosen = nil
-        loading = !bases.isEmpty
+        let checkingAccess = screen == .settings
+        if checkingAccess { downloadsStatus = nil }
+        loading = checkingAccess || !bases.isEmpty
         guard loading else {
             unavailable = []
             return
@@ -484,14 +540,16 @@ final class FolderPicker: ObservableObject {
 
         let bases = self.bases
         let includeSubfolders = screen == .destinations
-        let scan = Task.detached(priority: .userInitiated) {
-            try DestinationInventory.load(bases: bases, includeSubfolders: includeSubfolders)
+        let scan = Task.detached(priority: .userInitiated) { [downloadsAccess] in
+            let inventory = try DestinationInventory.load(bases: bases, includeSubfolders: includeSubfolders)
+            return (inventory, checkingAccess ? downloadsAccess.status() : nil)
         }
         loadTask = Task {
             let result = await withTaskCancellationHandler { await scan.result } onCancel: { scan.cancel() }
             guard !Task.isCancelled else { return }
             loading = false
-            guard case .success(let inventory) = result else { return }
+            guard case .success(let (inventory, status)) = result else { return }
+            downloadsStatus = status
             unavailable = inventory.unavailable
             if screen == .settings, settingsError == nil { refreshBases() }
             folders = inventory.folders
@@ -582,7 +640,7 @@ struct DestinationResults: View {
             if !picker.unavailable.isEmpty || picker.needsWriteAccess {
                 HStack(spacing: 10) {
                     LauncherGlyph(symbol: "exclamationmark.circle", tone: .warning)
-                    Text(picker.needsWriteAccess ? "Recadastre as pastas-base com acesso só de leitura."
+                    Text(picker.needsWriteAccess ? "Reautorize as pastas que permitem apenas leitura."
                                                 : "Há pastas-base indisponíveis.")
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
@@ -660,6 +718,7 @@ struct DestinationResults: View {
 struct FolderSettings: View {
     @ObservedObject var picker: FolderPicker
     let selectFolder: (UUID?) -> Void
+    let authorizeDownloads: () -> Void
     let done: () -> Void
 
     var body: some View {
@@ -679,15 +738,15 @@ struct FolderSettings: View {
                         Label(error, systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.red)
                     }
-                    if picker.bases.isEmpty {
-                        Text("Adicione uma pasta para que ela e suas subpastas apareçam na busca de destinos.")
-                            .font(.system(size: 13))
-                            .foregroundStyle(.secondary)
-                            .padding(.vertical, 8)
-                    } else {
-                        ForEach(picker.bases) { base in
-                            folderRow(base)
-                        }
+                    LauncherLabel(text: "Origem dos comandos")
+                    downloadsRow
+                    LauncherLabel(text: "Busca e destinos")
+                        .padding(.top, 8)
+                    Text("A busca inclui subpastas. Revogar preserva os arquivos. Uma pasta ainda pode ser acessada por outra autorização que a inclua.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                    ForEach(picker.bases) { base in
+                        folderRow(base)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -700,14 +759,49 @@ struct FolderSettings: View {
                 Button {
                     selectFolder(nil)
                 } label: {
-                    Label("Adicionar pasta", systemImage: "plus")
+                    Label("Adicionar pastas…", systemImage: "plus")
                 }
                 .buttonStyle(LauncherButtonStyle(kind: .primary))
+                .help("Escolher uma ou mais pastas no macOS (⌘O)")
             }
             .padding(.horizontal, 18)
             .frame(minHeight: 56)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var downloadsRow: some View {
+        HStack(spacing: 10) {
+            LauncherGlyph(symbol: "arrow.down.circle", tone: .accent)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Downloads").font(.system(size: 13, weight: .medium))
+                Group {
+                    switch picker.downloadsStatus {
+                    case .available: Text("Acesso autorizado")
+                    case .notAuthorized: Text("Sem autorização")
+                    case .unavailable: Text("Acesso indisponível")
+                    case nil: Text("Verificando acesso…")
+                    }
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if let status = picker.downloadsStatus {
+                if status != .available {
+                    Button("Autorizar…", action: authorizeDownloads)
+                        .buttonStyle(LauncherButtonStyle())
+                        .accessibilityLabel("Autorizar Downloads")
+                }
+                if status != .notAuthorized {
+                    Button("Revogar") { picker.revokeDownloads() }
+                        .buttonStyle(LauncherButtonStyle())
+                        .accessibilityLabel("Revogar acesso à origem Downloads")
+                }
+            }
+        }
+        .padding(10)
+        .modifier(LauncherSurface())
     }
 
     private func folderRow(_ base: FolderBase) -> some View {
@@ -720,8 +814,8 @@ struct FolderSettings: View {
                 Text(base.path)
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
-                if !base.allowsWriting || unavailable {
-                    Text(!base.allowsWriting ? "Recadastre para permitir movimentos" : "Pasta indisponível")
+                if unavailable || !base.allowsWriting {
+                    Label(unavailable ? "Indisponível" : "Somente leitura", systemImage: "exclamationmark.circle")
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                 }
@@ -730,13 +824,14 @@ struct FolderSettings: View {
             .truncationMode(.middle)
             .help(base.path)
             Spacer(minLength: 4)
-            if !base.allowsWriting || unavailable {
-                Button("Recadastrar") { selectFolder(base.id) }
+            if (!base.allowsWriting || unavailable) && base.path.hasPrefix("/") {
+                Button("Reautorizar…") { selectFolder(base.id) }
                     .buttonStyle(LauncherButtonStyle())
+                    .accessibilityLabel("Reautorizar \(base.path)")
             }
-            Button("Remover") { picker.remove(base) }
+            Button("Revogar") { picker.remove(base) }
                 .buttonStyle(LauncherButtonStyle())
-                .accessibilityLabel("Remover \(base.path)")
+                .accessibilityLabel("Revogar acesso a \(base.path)")
         }
         .padding(10)
         .modifier(LauncherSurface())

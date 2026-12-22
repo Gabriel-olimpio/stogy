@@ -22,6 +22,25 @@ struct DownloadsAccess: Sendable {
         }
     }
 
+    enum Status: Sendable {
+        case notAuthorized, available, unavailable
+    }
+
+    func status() -> Status {
+        do {
+            guard try bookmarks.savedFolders().contains(where: { $0.id == Self.id }) else { return .notAuthorized }
+            let root = try openScope()
+            defer { root.stopAccessingSecurityScopedResource() }
+            return .available
+        } catch {
+            return .unavailable
+        }
+    }
+
+    func revoke() throws {
+        try bookmarks.remove(Self.id)
+    }
+
     func authorize(_ selection: URL) throws {
         guard isDownloads(selection) else { throw Failure.wrongDirectory }
         try bookmarks.save(selection, as: Self.id)

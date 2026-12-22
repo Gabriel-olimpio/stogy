@@ -37,9 +37,20 @@ printf 'Arquivo fictício para testar o Stogy.\n' > "$stogy_test_dir/Bolo.txt"
 open "$stogy_test_dir"
 ```
 
-No menu do Stogy, abra **Configurar pastas… → Adicionar pasta** e selecione a pasta criada. No launcher, pressione **⌘F**, busque `Bolo` e pressione **Enter** para mostrar o resultado no Finder. Reabra o app para conferir que o cadastro persistiu. **Remover** revoga a autorização do Stogy e preserva a pasta.
+No menu do Stogy, abra **Configurar pastas… → Adicionar pastas…** e selecione a pasta criada. No launcher, pressione **⌘F**, busque `Bolo` e pressione **Enter** para mostrar o resultado no Finder. Reabra o app para conferir que o cadastro persistiu. **Revogar** retira o cadastro e preserva os arquivos.
 
 ## Como usar
+
+### Gerenciar o acesso às pastas
+
+Na versão em desenvolvimento, abra **Configurar pastas…** no menu ou no launcher.
+
+- **Origem dos comandos** mostra o acesso a Downloads. Você pode autorizar ou revogar essa origem separadamente.
+- **Busca e destinos** lista os caminhos cadastrados. Use **Adicionar pastas…** ou **⌘O** e selecione uma ou mais pastas no macOS. Pastas com o mesmo nome aparecem separadas pelo caminho.
+- **Revogar** remove apenas a autorização escolhida. O acesso por outra pasta autorizada continua válido. Se você autorizou tanto `Estudos` quanto `Estudos/Aulas`, revogar apenas `Aulas` mantém a busca nessa subpasta por meio de `Estudos`.
+- Se um acesso ficar indisponível, reconecte o volume ou use **Reautorizar…** no mesmo caminho. Para outro caminho, faça um novo cadastro. Se o cadastro estiver ilegível, revogue-o e selecione a pasta novamente.
+
+Se o comando de mover ou copiar indicar um destino ausente, use **Autorizar destino…** ou **⌘O**. Escolha a própria pasta indicada. O Stogy volta ao texto para você revisar o comando e confirmar a prévia. Autorizar uma pasta não executa a operação.
 
 ### Buscar em pastas autorizadas
 
@@ -70,7 +81,11 @@ Confira a prévia. Mover e copiar preservam o nome real. Ao renomear, escreva o 
 
 ### Ditar ou escrever em linguagem natural
 
-Digite um pedido como `Quero guardar Receita.pdf na pasta Bolos.` ou `Please move Receita.pdf to Bolos.` e pressione **⌥Enter** ou clique em **Interpretar pedido**. Para ditar, ative **Ditado** em **Ajustes do Sistema → Teclado** e use o atalho do macOS com o campo do Stogy focado. Encerre o ditado, confira o texto e peça a interpretação. A interpretação depende da disponibilidade da Apple Intelligence. Se o modelo não entender o pedido, use **Esc** e uma das formas da tabela com **Enter**. Esses comandos e a seleção manual funcionam sem o modelo. [Ditado do macOS](https://support.apple.com/pt-br/guide/mac-help/mh40584/mac)
+Digite um pedido como `Quero guardar Receita.pdf na pasta Bolos.` ou `Please move Receita.pdf to Bolos.` e pressione **⌥Enter** ou clique em **Interpretar pedido**.
+
+Na versão em desenvolvimento, o Stogy reconhece pedidos comuns nos dois idiomas mesmo sem Apple Intelligence. Use aspas para nomes com conectivos, como `Please copy "Road to Rome.pdf" into "Arte e Cultura".` Quando a frase foge das formas conhecidas, o Stogy pode consultar o modelo local da Apple. Se faltar informação ou o modelo estiver indisponível, use **Esc** e reformule com **Enter**. A prévia e a confirmação são as mesmas nos dois casos.
+
+Para ditar, ative o [Ditado do macOS](https://support.apple.com/pt-br/guide/mac-help/mh40584/mac) em **Ajustes do Sistema → Teclado** e use o atalho do sistema com o campo do Stogy focado. Encerre o ditado, confira o texto e peça a interpretação.
 
 ### Consultar o histórico e desfazer
 
@@ -133,7 +148,8 @@ xcrun swiftc -swift-version 6 -I "$stogy_products" "$stogy_products/StogyCore.o"
 xcrun swiftc -swift-version 6 -I "$stogy_products" "$stogy_products/StogyCore.o" \
   Stogy/NaturalTransferInterpreter.swift Tests/NaturalTransferSmoke.swift -o "$stogy_build/NaturalTransferSmoke"
 "$stogy_build/NaturalTransferSmoke"
-# Requer que o modelo local da Apple esteja disponível
+# Compare os mesmos pedidos fictícios com o modelo local disponível
+"$stogy_build/NaturalTransferSmoke" --model-only
 "$stogy_build/NaturalTransferSmoke" --with-model
 ```
 

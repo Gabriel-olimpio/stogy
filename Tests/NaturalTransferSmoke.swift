@@ -1,3 +1,4 @@
+import FoundationModels
 import Foundation
 import StogyCore
 
@@ -89,7 +90,72 @@ struct NaturalTransferSmoke {
         try checkEnglishIntent()
         print("Nomes validados e troca de operação bloqueada.")
 
-        if CommandLine.arguments.contains("--with-model") { try await measureModel() }
+        try await checkHybrid()
+        try await measureModel()
+    }
+
+    static func checkHybrid() async throws {
+        // These examples are independent of the 83 requests used to compare the two routes.
+        let pairs = [
+            (#"Please move "Road to Rome.txt" into “Arte e Cultura”."#, #"move "Road to Rome.txt" to “Arte e Cultura”"#),
+            (#"Please, move "Work, play and study.txt" into "Arte e Cultura"."#, #"move "Work, play and study.txt" to "Arte e Cultura""#),
+            ("de o nome Prova final.jpeg ao arquivo p2.jpeg.", "renomeie p2.jpeg para Prova final.jpeg"),
+            ("DE o nome Avaliação final.pdf ao arquivo Lição.pdf.", "renomeie Lição.pdf para Avaliação final.pdf"),
+            ("Por favor, de o nome Revisão.md ao arquivo Nota.md.", "renomeie Nota.md para Revisão.md"),
+            ("Atribua o nome Apêndice.pdf ao arquivo Anexo.pdf.", "renomeie Anexo.pdf para Apêndice.pdf"),
+            (#"Dê o nome “A ao arquivo B.txt” ao arquivo fonte.txt."#, #"renomeie fonte.txt para “A ao arquivo B.txt”"#),
+            ("Queria guardar Ficha 08.pdf dentro de Arquivo.", "mova Ficha 08.pdf para Arquivo"),
+            ("Por favor, duplique Curvas.csv na pasta Estatística.", "copie Curvas.csv para Estatística"),
+            ("Could you make a copy of Fig_8 in Revisão?", "copy Fig_8 to Revisão"),
+            ("Pode alterar o nome de teste.md para Versão final.md?", "renomeie teste.md para Versão final.md"),
+            (#"Rename “A to B.pdf” as "A or B.pdf"."#, #"rename “A to B.pdf” to "A or B.pdf""#),
+            ("Quero mandar Versão 1.zip para o Lixo.", "envie Versão 1.zip ao Lixo"),
+            ("Please send old notes.csv to Trash.", "send old notes.csv to Trash"),
+        ]
+        func noModel(_ text: String) async throws -> FileCommand {
+            preconditionFailure("Consulta inesperada ao modelo: \(text)")
+        }
+        for (text, written) in pairs {
+            let actual = try await NaturalTransferInterpreter.interpret(text, fallback: noModel)
+            let expected = try FileCommand(parsing: written)
+            precondition(actual == expected, "Divergência: \(text)")
+        }
+        for text in [
+            "Não mova f.pdf para A.", "Please don't delete f.pdf.", "Apague f.pdf sem passar pelo Lixo.",
+            "Move f.pdf from Desktop to A.", "Mova f.pdf de Documentos para A.", "Please move f.pdf to A or B.",
+            "Rename a.txt to b.txt and trash c.txt.", "Delete a.txt, b.txt.", "Mova “p2 para A.",
+            "De Documentos, renomeie a.txt para b.txt.", "de o nome b.txt ao arquivo a.txt da pasta Documentos.",
+            "de o nome a ao arquivo b ao arquivo c.", "de o nome final.pdf", "não de o nome b.pdf ao arquivo a.pdf.",
+            "Dê o nome a ao arquivo b ao arquivo c.", "Rename a to b to c.", "Copy ../f.pdf to A.", "Exclua todos os PDFs.", "Trash that file.",
+            "Nao apague f.pdf.", "Apague f.pdf de vez.", "Delete f.pdf in Desktop.", "Delete f.pdf irreversibly.",
+            "Delete the folder X.", "Move a.txt to ..", "Move a.txt\nto A.", String(repeating: "x", count: 2049)
+        ] {
+            do {
+                _ = try await NaturalTransferInterpreter.interpret(text, fallback: noModel)
+                preconditionFailure("Pedido fora do escopo aceito: \(text.prefix(80))")
+            } catch is NaturalTransferError {}
+        }
+
+        let original = "I'd like a duplicate of Nota.pdf in Arquivo."
+        var calls = 0
+        do {
+            _ = try await NaturalTransferInterpreter.interpret(original) { request in
+                calls += 1
+                precondition(request == original)
+                throw NaturalTransferError.unavailable
+            }
+            preconditionFailure("Pedido livre aceito sem modelo")
+        } catch NaturalTransferError.unavailable {}
+        precondition(calls == 1)
+        let expected = try FileCommand(parsing: "copy Nota.pdf to Arquivo")
+        let actual = try await NaturalTransferInterpreter.interpret(original) { request in
+            precondition(request == original)
+            return try NaturalTransferInterpreter.validatedTransfer(
+                action: .copy, filename: "Nota.pdf", targetName: "Arquivo", in: request
+            )
+        }
+        precondition(actual == expected)
+        print("Híbrido: equivalência, bloqueios locais e indisponibilidade do modelo OK.")
     }
 
     static func checkEnglishIntent() throws {
@@ -288,6 +354,10 @@ struct NaturalTransferSmoke {
             ("What is the size of receita.pdf?", nil),
             ("Please trash the folder Receitas.", nil)
         ]
+        if #available(macOS 26.0, *), CommandLine.arguments.contains("--with-model") || CommandLine.arguments.contains("--model-only") {
+            let model = SystemLanguageModel.default
+            print("Modelo disponível \(model.isAvailable), pt-BR \(model.supportsLocale(Locale(identifier: "pt-BR"))), en-US \(model.supportsLocale(Locale(identifier: "en-US")))")
+        }
         print("Avaliação em português")
         try await measure(portuguese)
         print("Avaliação em inglês")
@@ -295,6 +365,9 @@ struct NaturalTransferSmoke {
     }
 
     static func measure(_ examples: [(String, FileCommand?)]) async throws {
+        let useModel = CommandLine.arguments.contains("--with-model")
+        let modelOnly = CommandLine.arguments.contains("--model-only")
+        var calls = 0
         let clock = ContinuousClock()
         var times: [Double] = []
         var correct = 0
@@ -308,7 +381,21 @@ struct NaturalTransferSmoke {
             let started = clock.now
             let actual: FileCommand?
             do {
-                actual = try await NaturalTransferInterpreter.interpret(text)
+                if modelOnly {
+                    calls += 1
+                    actual = try await NaturalTransferInterpreter.interpretWithModel(text)
+                } else {
+                    actual = try await NaturalTransferInterpreter.interpret(text) { request in
+                        calls += 1
+                        guard useModel else { throw NaturalTransferError.unavailable }
+                        return try await NaturalTransferInterpreter.interpretWithModel(request)
+                    }
+                }
+            } catch NaturalTransferError.unavailable where !useModel && !modelOnly {
+                precondition(["Na pasta Receitas, guarde bolo.txt.", "Qual é o tamanho do arquivo receita.pdf?",
+                              "What is the size of receita.pdf?"].contains(text), "Regressão na cobertura local: \(text)")
+                print("Delegado ao modelo: \(text)")
+                continue
             } catch NaturalTransferError.needsNames {
                 actual = nil
             } catch NaturalTransferError.unsupportedRequest {
@@ -328,10 +415,18 @@ struct NaturalTransferSmoke {
                 print("Caso \(index + 1) divergente: \(text) → \(String(describing: actual))")
             }
         }
+        if !modelOnly && !useModel {
+            precondition(correct == times.count && !times.isEmpty)
+            print("Regras locais: \(correct)/\(times.count) corretos. \(calls) reservados ao modelo.")
+            return
+        }
+        print("Consultas ao modelo: \(calls)")
         let sorted = times.sorted()
         let middle = sorted.count / 2
         let median = (sorted[(sorted.count - 1) / 2] + sorted[middle]) / 2
-        print("Modelo local: \(correct)/\(examples.count) casos, mediana \(String(format: "%.2f", median)) s.")
+        let p95 = sorted[Int(ceil(Double(sorted.count) * 0.95)) - 1]
+        print("Primeiro pedido \(String(format: "%.3f", times[0])) s, p95 \(String(format: "%.3f", p95)) s.")
+        print("Interpretação: \(correct)/\(examples.count) casos, mediana \(String(format: "%.6f", median)) s.")
         func total(_ action: FileCommand.Action?) -> Int {
             examples.filter { $0.1?.action == action }.count
         }

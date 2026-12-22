@@ -12,6 +12,7 @@ struct PanelSmoke {
             do {
                 try await checkMoveSelection()
                 if !CommandLine.arguments.contains("--move-only") {
+                    try await checkFolderPermissions()
                     try await checkDownloadsAccess()
                     try await checkPanel()
                     try await checkCommandResolution()
@@ -46,6 +47,134 @@ struct PanelSmoke {
     }
 
     @MainActor
+    static func checkFolderPermissions() async throws {
+        let files = FileManager.default
+        let root = files.homeDirectoryForCurrentUser.appending(path: "StogyPermissionsTest-\(UUID())")
+        try files.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: root) }
+        let downloads = root.appending(path: "Downloads")
+        let personal = root.appending(path: "Pessoal/Aulas")
+        let work = root.appending(path: "Trabalho/Aulas")
+        let other = root.appending(path: "Revisão")
+        for folder in [downloads, personal, work, other] {
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        let source = downloads.appending(path: "Prova.txt")
+        let contents = Data("arquivo fictício".utf8)
+        try contents.write(to: source)
+        let suite = "com.stogy.permissions-tests.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = FolderBookmarkStore(directory: root.appending(path: "Bookmarks"))
+        let access = try authorizedDownloads(downloads)
+        func reopen() -> FolderPicker {
+            FolderPicker(defaults: defaults, bookmarks: store, downloadsAccess: access)
+        }
+        func wait(line: UInt = #line, _ condition: () -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(4)
+            while !condition() && .now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+            precondition(condition(), "Estado de autorização não atingido na linha \(line)")
+        }
+        let first = reopen()
+        first.register([personal, work, personal])
+        try await wait { !first.loading }
+        precondition(first.settingsError != nil && first.bases.count == 2)
+        let picker = reopen()
+        precondition(picker.bases == first.bases)
+        let panel = SearchPanel(folderPicker: picker)
+        defer { panel.orderOut(nil) }
+        func cancelSelector(multiple: Bool) async throws {
+            press("o", keyCode: 31, in: panel, modifiers: .command)
+            guard let dialog = try await waitForSheet(in: panel) as? NSOpenPanel else {
+                fatalError("Faltou o seletor de pastas")
+            }
+            precondition(dialog.canChooseDirectories && !dialog.canChooseFiles && dialog.allowsMultipleSelection == multiple)
+            dialog.cancel(nil)
+            try await wait { panel.attachedSheet == nil }
+        }
+        panel.showFolderSettings()
+        try await wait { !picker.loading }
+        precondition(picker.downloadsStatus == .available && picker.unavailable.isEmpty)
+        try await cancelSelector(multiple: true)
+        precondition(picker.bases == first.bases)
+        let base = picker.bases.first { $0.path == personal.path }!
+        picker.register(other, replacing: base.id)
+        try await wait { !picker.loading }
+        precondition(picker.settingsError != nil && reopen().bases == first.bases)
+        picker.revokeDownloads()
+        precondition(access.status() == .notAuthorized && reopen().bases == first.bases)
+        picker.authorizeDownloads(other)
+        precondition(picker.settingsError != nil && access.status() == .notAuthorized)
+        picker.authorizeDownloads(downloads)
+        precondition(access.status() == .available)
+        press("\u{1b}", keyCode: 53, in: panel)
+        try await waitForListing(in: panel)
+        guard let editor = panel.firstResponder as? NSTextView else { fatalError("Campo sem foco") }
+        let request = "copie Prova.txt para Revisao"
+        editor.insertText(request, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        press("\r", keyCode: 36, in: panel)
+        try await wait { if case .missingDestination = picker.transferReview { return true }; return false }
+        try await cancelSelector(multiple: false)
+        precondition(picker.commandText == request && picker.bases == first.bases)
+        panel.acceptDestination(root)
+        guard case .failed = picker.transferReview else { fatalError("Pasta superior indevidamente aceita") }
+        precondition(reopen().bases == first.bases)
+        press("\u{1b}", keyCode: 53, in: panel)
+        press("\r", keyCode: 36, in: panel)
+        try await wait { if case .missingDestination = picker.transferReview { return true }; return false }
+        panel.acceptDestination(other)
+        try await wait { !picker.loading }
+        precondition(reopen().bases.count == 3 && picker.transferReview == nil)
+        precondition(picker.screen == .downloads && (panel.firstResponder as? NSTextView)?.string == request)
+        picker.confirmReview()
+        precondition(!picker.moving && !files.fileExists(atPath: other.appending(path: "Prova.txt").path))
+
+        guard let field = panel.firstResponder as? NSTextView else { fatalError("Campo sem foco após autorizar") }
+        field.insertText("mova Prova.txt para Aulas", replacementRange: NSRange(location: 0, length: field.string.utf16.count))
+        press("\r", keyCode: 36, in: panel)
+        try await wait { if case .choosingDestination = picker.transferReview { return true }; return false }
+        precondition(picker.highlighted == nil && Set(picker.matches.map(\.path)) == [personal.path, work.path])
+        picker.highlighted = personal.path
+        picker.reviewCandidate()
+        try await wait { if case .ready = picker.transferReview { return true }; return false }
+        guard case .ready(let preview) = picker.transferReview else { fatalError("Prévia ausente") }
+        precondition(preview.paths.destination?.path == personal.appending(path: "Prova.txt").path)
+        // Simulate revocation after preview by another instance of the settings screen.
+        let settings = reopen()
+        settings.remove(base)
+        picker.confirmReview()
+        try await wait { if case .failed = picker.transferReview { return true }; return false }
+        guard case .failed(let reason) = picker.transferReview, reason.contains("Configurar pastas") else {
+            fatalError("Sem orientação para reautorizar o destino")
+        }
+        let remaining = reopen()
+        precondition(Set(remaining.bases.map(\.path)) == [work.path, other.path])
+        precondition(access.status() == .available)
+        for folder in remaining.bases {
+            try folder.withAccess { precondition($0.path == folder.path) }
+        }
+        for folder in [work, personal, other] {
+            precondition(!files.fileExists(atPath: folder.appending(path: "Prova.txt").path))
+        }
+        let preserved = try Data(contentsOf: source)
+        precondition(preserved == contents)
+
+        // An inaccessible record remains independently revocable, even with unreadable metadata.
+        let invalidID = UUID()
+        let record = root.appending(path: "Bookmarks/\(invalidID.uuidString).plist")
+        try Data("registro inválido".utf8).write(to: record)
+        let damaged = reopen()
+        damaged.screen = .settings
+        damaged.reload()
+        try await wait { !damaged.loading }
+        precondition(damaged.unavailable == [invalidID])
+        damaged.remove(damaged.bases.first { $0.id == invalidID }!)
+        try await wait { !damaged.loading }
+        precondition(damaged.unavailable.isEmpty && reopen().bases == remaining.bases)
+        print("Permissões: seletor múltiplo, cancelamento, homônimos, reabertura, destino contextual e revogação após prévia OK.")
+    }
+
+    @MainActor
     static func checkDownloadsAccess() async throws {
         let files = FileManager.default
         let root = files.homeDirectoryForCurrentUser.appending(path: "StogyAccessTest-\(UUID())")
@@ -65,6 +194,11 @@ struct PanelSmoke {
         try await waitForListing(in: panel)
         precondition(panel.picker.needsAuthorization && panel.attachedSheet == nil)
         press("n", keyCode: 45, in: panel)
+        let filterDeadline = ContinuousClock.now + .seconds(2)
+        while panel.picker.query != "n" && ContinuousClock.now < filterDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        precondition(panel.picker.query == "n", "O campo não recebeu o filtro")
         press("\r", keyCode: 36, in: panel)
         let sheet = try await waitForSheet(in: panel)
         guard let dialog = sheet as? NSOpenPanel else { fatalError("Faltou o seletor nativo") }
@@ -269,24 +403,24 @@ struct PanelSmoke {
         defer { defaults.removePersistentDomain(forName: suite) }
         let bookmarks = FolderBookmarkStore(directory: fixture.appending(path: "Bookmarks"))
         let picker = FolderPicker(defaults: defaults, bookmarks: bookmarks,
-                                  downloadsAccess: try authorizedDownloads(downloads), interpretTransfer: { request in
-            try NaturalTransferInterpreter.validatedTransfer(
-                action: .move, filename: "p2", targetName: "compiladores", in: request
-            )
-        }, sendToTrash: { _, _ in fatalError("O teclado confirmou o Lixo") })
+                                  downloadsAccess: try authorizedDownloads(downloads),
+                                  sendToTrash: { _, _ in fatalError("O teclado confirmou o Lixo") })
         picker.register(base, replacing: nil)
         precondition(picker.bases.count == 1)
         let panel = SearchPanel(folderPicker: picker)
         defer { panel.orderOut(nil) }
 
+        // Edit in place after Esc. Reopening for each input can cancel a newer review on resignKey.
+        panel.show()
+        try await waitForListing(in: panel)
         func submit(_ text: String, modifiers: NSEvent.ModifierFlags = []) {
-            panel.orderOut(nil)
-            panel.show()
             guard let editor = panel.firstResponder as? NSTextView else {
                 fatalError("Campo de comando sem foco")
             }
             editor.insertText(text, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+            precondition(editor.string == text, "Texto incorreto ao enviar \(text)")
             press("\r", keyCode: 36, in: panel, modifiers: modifiers)
+            precondition(picker.commandText == text, "Pedido não recebido: \(text)")
         }
 
         func waitForReview() async throws {
@@ -301,7 +435,7 @@ struct PanelSmoke {
                     try await Task.sleep(for: .milliseconds(10))
                 }
             }
-            fatalError("Resolução do comando não terminou")
+            fatalError("Resolução pendente para \(picker.commandText ?? "sem pedido"): \(String(describing: picker.transferReview))")
         }
 
         func expectMovePreview(to folder: URL, source: URL = original) async throws {
@@ -365,6 +499,15 @@ struct PanelSmoke {
             precondition((panel.firstResponder as? NSTextView)?.string == text)
         }
         print("Enter com aspas opcionais ou mistas, nomes com espaços e edição de comandos ambíguos OK.")
+        submit("Move p2.jpeg to Compiladores", modifiers: .option)
+        try await expectMovePreview(to: compilers)
+        submit("de o nome Avaliação final.jpeg ao arquivo p2.jpeg.", modifiers: .option)
+        try await waitForReview()
+        guard case .ready(.rename(let preview)) = picker.transferReview else { fatalError("Faltou a prévia híbrida") }
+        precondition(preview.source.path == original.path && preview.destination.lastPathComponent == "Avaliação final.jpeg")
+        press("\r", keyCode: 36, in: panel)
+        press("\u{1b}", keyCode: 53, in: panel)
+        precondition(files.fileExists(atPath: original.path) && !files.fileExists(atPath: preview.destination.path))
         submit("Guarde p2 na pasta compiladores.", modifiers: .option)
         try await expectMovePreview(to: compilers)
         submit("Please move p2 to compiladores.", modifiers: .option)
@@ -429,6 +572,7 @@ struct PanelSmoke {
         guard case .failed(let missing) = picker.transferReview, missing.contains("Arquivo não encontrado") else {
             fatalError("Faltou o aviso de arquivo ausente")
         }
+        press("\u{1b}", keyCode: 53, in: panel)
 
         let preserved = try Data(contentsOf: original)
         precondition(preserved == contents)
@@ -457,7 +601,7 @@ struct PanelSmoke {
         precondition(picker.transferReview == nil && (panel.firstResponder as? NSTextView)?.string == request)
         precondition(picker.highlighted == nil)
 
-        submit("move p2 to fisico química")
+        submit("Could you move p2 to fisico química?", modifiers: .option)
         let photo = try await chooseSource(from: photos)
         try await waitForReview()
         guard case .choosingDestination = picker.transferReview, picker.highlighted == nil else {
@@ -477,7 +621,7 @@ struct PanelSmoke {
         press("\u{1b}", keyCode: 53, in: panel)
         precondition(files.fileExists(atPath: onlyPhoto.path))
 
-        submit("copy P2.JPEG to Compiladores")
+        submit("Please make a copy of P2.JPEG in Compiladores.", modifiers: .option)
         let copySource = try await chooseSource(from: photos)
         try await waitForReview()
         guard case .ready(.copy(let copy, _)) = picker.transferReview else { fatalError("Faltou a prévia de cópia") }
@@ -657,10 +801,8 @@ struct PanelSmoke {
         let suite = "com.stogy.tests.\(UUID())"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        let command = try FileCommand(action: .trash, filename: "Rascunho.txt", targetName: "Lixo")
         let picker = FolderPicker(defaults: defaults, bookmarks: FolderBookmarkStore(directory: root),
                                   downloadsAccess: try authorizedDownloads(canonicalDownloads),
-                                  interpretTransfer: { _ in command },
                                   sendToTrash: { plan, approved in
             precondition(approved && plan.source == source)
             return try trashFileRecordingReceipt(plan, approved: approved) { staged in

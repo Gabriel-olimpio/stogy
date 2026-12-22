@@ -2,6 +2,10 @@
 
 ## Em desenvolvimento
 
+- **Configurar pastas** permite adicionar várias pastas pelo seletor do macOS, conferir os caminhos, reautorizar e revogar acessos individualmente. Downloads tem controle próprio. Se faltar um destino, é possível autorizá-lo e voltar ao comando para revisão.
+
+- **Interpretar pedido** (⌥Enter) reconhece frases comuns em português e inglês sem depender da Apple Intelligence. O Stogy recorre ao Foundation Models para outras formulações e mantém a prévia e a confirmação de cada operação.
+
 - O launcher aceita comandos em português e inglês para mover, copiar, renomear ou enviar um arquivo de Downloads ao Lixo. Os dois idiomas usam a mesma seleção de candidatos, prévia e confirmação. O modelo local também recebe instruções para interpretar pedidos em inglês.
 
 - O Stogy guarda a autorização de Downloads entre aberturas. Se ela estiver ausente ou inválida, o launcher oferece **Autorizar Downloads**. Cancelar preserva o texto e mantém disponíveis as buscas em outras pastas autorizadas.
