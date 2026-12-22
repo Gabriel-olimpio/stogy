@@ -13,11 +13,11 @@ enum NaturalTransferError: LocalizedError {
         case .unavailable:
             "O modelo local da Apple está indisponível. Use a busca ou um dos comandos dos exemplos."
         case .unsupportedRequest:
-            "Peça para mover, copiar, renomear ou enviar ao Lixo um único arquivo de Downloads."
+            "Peça para mover, copiar, renomear ou enviar ao Lixo um único arquivo de uma pasta autorizada."
         case .needsNames(.rename):
             "Informe parte do nome atual e o novo nome completo, com a extensão desejada."
         case .needsNames(.trash):
-            "Informe o nome ou parte do nome de um único arquivo de Downloads para enviar ao Lixo."
+            "Informe o nome ou parte do nome de um único arquivo de uma pasta autorizada para enviar ao Lixo."
         case .needsNames:
             "Informe o nome ou parte do nome do arquivo e a pasta de destino."
         case .unsupportedInput:
@@ -77,13 +77,12 @@ enum NaturalTransferInterpreter {
         let quoted = #""[^"]+"|“[^”]+”"#
         let instruction = text.replacingOccurrences(of: quoted, with: "ITEM", options: .regularExpression)
         let blocked = [
-            unsupported, otherSource,
+            unsupported,
             #"["“”;]|\b(?:nao|without|sem|esvazi\p{L}*|últim[oa]s|last|latest)\b"#,
             #"\b(?:esse|este|aquele)\s+arquivo\b|\b(?:this|that)\s+(?:file|one)\b"#,
             #"\b(?:trash|delete|send|move|copy)\s+(?:the\s+)?folder\b|\b(?:apague|exclua|envie|mova|copie)\s+(?:a|uma|essa)\s+pasta\b"#,
             #"^de\s+(?!downloads\b|o\s+nome\s+)\S|\b(?:delete|trash|rename)\b.*\bin\s+(?!downloads\b)"#,
             #"\b(?:depois|then|and|e|ou|or)\b"#,
-            #"\.\w+\s+de\s+(?!downloads\b)\S"#
         ]
         guard !blocked.contains(where: { instruction.range(of: $0, options: options) != nil }) else {
             throw NaturalTransferError.unsupportedRequest
@@ -157,7 +156,13 @@ enum NaturalTransferInterpreter {
                 throw NaturalTransferError.unsupportedRequest
             }
             return try validatedTransfer(action: command.action, filename: command.filename,
-                                         targetName: command.action == .trash ? nil : command.targetName, in: text)
+                                         targetName: command.action == .trash ? nil : command.targetName,
+                                         sourceName: command.sourceName, in: text)
+        }
+        // Never let a model that cannot bind a source silently drop one.
+        if body.replacingOccurrences(of: quoted, with: "ITEM", options: .regularExpression)
+            .range(of: #"\b(?:from|da\s+pasta|de)\s+"#, options: options) != nil {
+            throw NaturalTransferError.unsupportedRequest
         }
         return nil
     }
@@ -219,13 +224,20 @@ enum NaturalTransferInterpreter {
     }
 
     static func validatedTransfer(
-        action: FileCommand.Action, filename: String, targetName: String?, in request: String
+        action: FileCommand.Action, filename: String, targetName: String?, sourceName: String? = nil, in request: String
     ) throws -> FileCommand {
         guard let originalFile = originalName(filename, in: request) else {
             throw NaturalTransferError.needsNames(action)
         }
         let originalTarget: String
-        let requestWithoutFilename = request.replacingOccurrences(of: originalFile, with: " ")
+        var requestWithoutFilename = request.replacingOccurrences(of: originalFile, with: " ")
+        if let sourceName {
+            guard request.contains(sourceName) else { throw NaturalTransferError.unsupportedRequest }
+            let escaped = NSRegularExpression.escapedPattern(for: sourceName)
+            requestWithoutFilename = requestWithoutFilename.replacingOccurrences(
+                of: #"(?<![\p{L}\d])\#(escaped)(?![\p{L}\d])"#, with: " ", options: .regularExpression
+            )
+        }
         let instruction: String
         if action == .trash {
             guard targetName == nil else { throw NaturalTransferError.unsupportedRequest }
@@ -264,7 +276,7 @@ enum NaturalTransferInterpreter {
             throw NaturalTransferError.needsNames(action)
         }
         if instruction.range(of: unsupported, options: options) != nil
-            || instruction.range(of: otherSource, options: options) != nil
+            || (sourceName == nil && instruction.range(of: otherSource, options: options) != nil)
             || instruction.range(of: #"\b(?:and|e|then|depois)\b"#, options: options) != nil {
             throw NaturalTransferError.unsupportedRequest
         }
@@ -283,7 +295,7 @@ enum NaturalTransferInterpreter {
                 throw NaturalTransferError.unsupportedRequest
             }
         }
-        guard let command = try? FileCommand(action: action, filename: originalFile, targetName: originalTarget) else {
+        guard let command = try? FileCommand(action: action, filename: originalFile, targetName: originalTarget, sourceName: sourceName) else {
             throw NaturalTransferError.needsNames(action)
         }
         return command

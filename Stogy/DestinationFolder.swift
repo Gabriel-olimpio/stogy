@@ -7,12 +7,19 @@ extension FolderBookmarkStore {
     )
 }
 
+extension DownloadsAccess {
+    var commandBase: FolderBase {
+        FolderBase(id: Self.id, path: directory.path, bookmark: nil, writable: true, downloads: self)
+    }
+}
+
 struct FolderBase: Codable, Equatable, Identifiable, Sendable {
     let id: UUID
     let path: String
     let bookmark: Data?
     var writable: Bool? = nil
     var store: FolderBookmarkStore? = nil
+    var downloads: DownloadsAccess? = nil
 
     private enum CodingKeys: String, CodingKey {
         case id, path, bookmark, writable
@@ -21,6 +28,7 @@ struct FolderBase: Codable, Equatable, Identifiable, Sendable {
     var allowsWriting: Bool { writable == true }
 
     func openScope() throws -> URL {
+        if let downloads { return try downloads.openScope() }
         if let store { return try store.openScope(to: id) }
         guard let bookmark else { throw CocoaError(.fileReadNoPermission) }
         var stale = false
@@ -104,6 +112,19 @@ struct DestinationFolder: Identifiable, Sendable {
 struct DestinationInventory: Sendable {
     var folders: [DestinationFolder] = []
     var unavailable: Set<UUID> = []
+
+    func matching(_ name: String, downloads: DownloadsAccess) -> [DestinationFolder] {
+        var candidates = folders
+        // A Downloads grant authorizes its root, not a recursive inventory of Downloads.
+        if name.caseInsensitiveCompare("Downloads") == .orderedSame,
+           let root = try? downloads.openScope() {
+            defer { root.stopAccessingSecurityScopedResource() }
+            if !candidates.contains(where: { $0.path == root.path }) {
+                candidates.append(DestinationFolder(url: root, baseID: DownloadsAccess.id))
+            }
+        }
+        return matchingFullName(name, in: candidates, by: \.name)
+    }
 
     static func load(
         bases: [FolderBase],

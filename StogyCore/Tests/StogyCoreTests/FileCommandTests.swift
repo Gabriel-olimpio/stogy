@@ -152,14 +152,18 @@ import Testing
         ("mova Notes from Ana.pdf para Aulas", #"move "Notes from Ana.pdf" to Aulas"#),
         ("mova p2.jpeg para Compiladores", "move p2.jpeg to Compiladores"),
         ("mova p2 de Downloads para Físico Química", "MOVE p2 FROM Downloads TO Físico Química"),
+        ("mova p2 de Faculdade para Aulas", "move p2 from Faculdade to Aulas"),
+        ("renomeie a.pdf da pasta Aulas para b.pdf", "rename a.pdf from Aulas to b.pdf"),
+        ("envie a.pdf de Aulas ao Lixo", "send a.pdf from Aulas to Trash"),
+        ("apague a.pdf de Aulas", "delete a.pdf from Aulas"),
         ("copie Relatório final.pdf para Work", "copy “Relatório final.pdf” to Work"),
-        ("copie “Road to Rio.pdf” para Viagens", #"copy "Road to Rio.pdf" from Downloads to “Viagens”"#),
+        ("copie “Road to Rio.pdf” de Downloads para Viagens", #"copy "Road to Rio.pdf" from Downloads to “Viagens”"#),
         ("renomeie “Fotos para Ana” para Versão 2.jpg", "rename Fotos para Ana to Versão 2.jpg"),
         ("renomeie p2.jpeg para exam.jpeg", "rename p2.jpeg to exam.jpeg"),
         ("envie Relatório.pdf ao Lixo", "send Relatório.pdf to Trash"),
         ("envie a.txt para o Lixo", "move a.txt to the Trash"),
         ("mova a.txt para o Lixo", "trash a.txt"),
-        ("exclua “Lista de compras.txt”", "delete Lista de compras.txt from Downloads")
+        ("exclua “Lista de compras.txt” de Downloads", "delete Lista de compras.txt from Downloads")
     ])
     func producesTheSameIntentInBothLanguages(_ portuguese: String, _ english: String) throws {
         let expected = try FileCommand(parsing: portuguese)
@@ -171,7 +175,10 @@ import Testing
     @Test(arguments: [
         "copy all PDFs from Downloads to Documents", "move the last 4 downloads to Recipes",
         "mova os últimos 4 downloads para Receitas", "copie todos os PDFs de Downloads para Documentos",
-        "move p2 to Recipes from Desktop", "move p2 from Desktop to Recipes", "mova p2 da pasta Documentos para Receitas",
+        "move p2 to Recipes from Desktop", "move p2 from A from B to Recipes", "mova p2 de A de B para Receitas",
+        "copy a from ../Documents to B", "mova a.txt de .. para B", "delete a from A or B",
+        "mova a.txt de para Aulas", "apague a.txt de",
+        "mova p2 de A ou B para C", "move a from to B", "copy a from A to B to C",
         "move a to Projects or Receitas", "copy a and b to Work", "rename a to b and delete it",
         "copy a to Work and then move it", "send a and b to Trash", "delete a.txt permanently",
         "trash the folder Receitas", "delete all files", "apague todos os arquivos",
@@ -181,6 +188,23 @@ import Testing
     ])
     func rejectsAmbiguousOrUnsupportedRequests(_ input: String) {
         #expect(throws: FileCommand.ParseError.self) { try FileCommand(parsing: input) }
+    }
+
+    @Test func keepsSourceSeparateFromNames() throws {
+        let command = try FileCommand(parsing: "copie “Plano de aula.pdf” da pasta “Sala de estudo” para Revisão")
+        #expect(command.filename == "Plano de aula.pdf")
+        #expect(command.sourceName == "Sala de estudo")
+        #expect(command.targetName == "Revisão")
+        let folders = try FileCommand(parsing: "mova p2 de Pasta A para a pasta Pasta B")
+        #expect(folders.sourceName == "Pasta A")
+        #expect(folders.targetName == "Pasta B")
+        #expect(try FileCommand(parsing: "move p2 from the folder Pasta A to the folder Pasta B") == folders)
+        #expect(try FileCommand(parsing: "copie p2 de Arte e Cultura para Estudos").sourceName == "Arte e Cultura")
+        #expect(try FileCommand(parsing: "renomeie p2 de Estudos para A pasta final.pdf").targetName == "A pasta final.pdf")
+        let move = try FileCommand(parsing: "move exam.txt from My Files to Travel")
+        #expect(move.sourceName == "My Files")
+        #expect(move.filename == "exam.txt")
+        #expect(try FileCommand(parsing: "envie Lista de compras.txt ao Lixo").sourceName == nil)
     }
 
     @Test func preservesQuotedFolderNamesAndFilenames() throws {

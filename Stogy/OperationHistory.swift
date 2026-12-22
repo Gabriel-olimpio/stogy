@@ -8,6 +8,7 @@ final class OperationHistoryEntry {
     var completedAt: Date
     var actionKey: String
     var sourcePath: String
+    var sourceBaseID: UUID?
     var destinationPath: String?
     var moveUndoData: Data?
     var copyUndoData: Data?
@@ -78,6 +79,7 @@ struct HistoryUndoPreview {
     let operation: Operation
     fileprivate let entryID: PersistentIdentifier
     fileprivate let baseID: UUID?
+    fileprivate let sourceBaseID: UUID?
 }
 
 enum HistoryUndoError: Error {
@@ -126,7 +128,8 @@ final class OperationHistory: ObservableObject {
     }
 
     func record(
-        action: FileCommand.Action, source: URL, destination: URL?, undoReceipt: HistoryUndoReceipt? = nil
+        action: FileCommand.Action, source: URL, destination: URL?, undoReceipt: HistoryUndoReceipt? = nil,
+        sourceBaseID: UUID? = nil
     ) {
         do {
             let encoder = JSONEncoder()
@@ -141,6 +144,7 @@ final class OperationHistory: ObservableObject {
             let entry = OperationHistoryEntry(action: action, source: source, destination: destination,
                                               moveUndoData: moveData, copyUndoData: copyData,
                                               renameUndoData: renameData, trashUndoData: trashData)
+            entry.sourceBaseID = sourceBaseID
             context.insert(entry)
             do {
                 try context.save()
@@ -171,58 +175,59 @@ final class OperationHistory: ObservableObject {
         }
         let entryID = entry.persistentModelID
         let base = try stored.baseID.map(authorizedBase)
-        let downloadsAccess = self.downloadsAccess
+        let origin = try entry.sourceBaseID.map(authorizedBase) ?? downloadsAccess.commandBase
         let operation = try await Task.detached(priority: .userInitiated) { () throws -> HistoryUndoPreview.Operation in
-            try Self.withUndoAccess(base, downloadsAccess: downloadsAccess) { downloads, authorizedRoot in
+            try Self.withUndoAccess(base, origin: origin) { originalRoot, authorizedRoot in
                 switch stored {
                 case .move(let move):
                     return .move(try prepareUndoMove(move.receipt, withinSource: authorizedRoot,
-                                                     withinDestination: downloads))
+                                                     withinDestination: originalRoot))
                 case .copy(let copy):
-                    return .copy(try prepareUndoCopy(copy.receipt, withinOriginal: downloads,
+                    return .copy(try prepareUndoCopy(copy.receipt, withinOriginal: originalRoot,
                                                      withinCopy: authorizedRoot))
                 case .rename(let receipt):
-                    return .rename(try prepareUndoRename(receipt, within: downloads))
+                    return .rename(try prepareUndoRename(receipt, within: originalRoot))
                 case .trash(let receipt):
                     let trashDirectory = receipt.trashed.deletingLastPathComponent()
                     do {
                         return .trash(try prepareRestoreTrash(receipt, withinTrash: trashDirectory,
-                                                              withinOriginal: downloads))
+                                                              withinOriginal: originalRoot))
                     } catch let error as POSIXError where error.code == .EPERM || error.code == .EACCES {
                         throw HistoryUndoError.trashAccessRequired(trashDirectory)
                     }
                 }
             }
         }.value
-        return HistoryUndoPreview(operation: operation, entryID: entryID, baseID: stored.baseID)
+        return HistoryUndoPreview(operation: operation, entryID: entryID, baseID: stored.baseID, sourceBaseID: entry.sourceBaseID)
     }
 
     func undo(_ preview: HistoryUndoPreview, for entry: OperationHistoryEntry, approved: Bool) async throws {
-        guard approved, entry.canUndo, entry.persistentModelID == preview.entryID, !undoInProgress else {
+        guard approved, entry.canUndo, entry.persistentModelID == preview.entryID,
+              entry.sourceBaseID == preview.sourceBaseID, !undoInProgress else {
             throw MoveError.approvalRequired
         }
         let context = try open().mainContext
         undoInProgress = true
         defer { undoInProgress = false }
         let base = try preview.baseID.map(authorizedBase)
-        let downloadsAccess = self.downloadsAccess
+        let origin = try entry.sourceBaseID.map(authorizedBase) ?? downloadsAccess.commandBase
         let operation = preview.operation
         let sendToTrash = self.sendToTrash
         try await Task.detached(priority: .userInitiated) {
-            try Self.withUndoAccess(base, downloadsAccess: downloadsAccess) { downloads, authorizedRoot in
+            try Self.withUndoAccess(base, origin: origin) { originalRoot, authorizedRoot in
                 switch operation {
                 case .move(let move):
                     _ = try undoMove(move, approved: approved, withinSource: authorizedRoot,
-                                     withinDestination: downloads)
+                                     withinDestination: originalRoot)
                 case .copy(let copy):
-                    _ = try undoCopy(copy, approved: approved, withinOriginal: downloads,
+                    _ = try undoCopy(copy, approved: approved, withinOriginal: originalRoot,
                                      withinCopy: authorizedRoot, sendToTrash: sendToTrash)
                 case .rename(let rename):
-                    _ = try undoRename(rename, approved: approved, within: downloads)
+                    _ = try undoRename(rename, approved: approved, within: originalRoot)
                 case .trash(let restore):
                     _ = try restoreTrashedFile(restore, approved: approved,
                                                withinTrash: restore.source.deletingLastPathComponent(),
-                                               withinOriginal: downloads)
+                                               withinOriginal: originalRoot)
                 }
             }
         }.value
@@ -235,16 +240,16 @@ final class OperationHistory: ObservableObject {
     }
 
     private nonisolated static func withUndoAccess<Result>(
-        _ base: FolderBase?, downloadsAccess: DownloadsAccess, _ work: (URL, URL) throws -> Result
+        _ base: FolderBase?, origin: FolderBase, _ work: (URL, URL) throws -> Result
     ) throws -> Result {
-        let downloads = try downloadsAccess.openScope()
-        defer { downloads.stopAccessingSecurityScopedResource() }
-        // Renaming and restoring from Trash do not use a registered destination.
-        guard let base else { return try work(downloads, downloads) }
-        return try base.withAccess { try work(downloads, $0) }
+        try origin.withAccess { root in
+            guard let base else { return try work(root, root) }
+            return try base.withAccess { try work(root, $0) }
+        }
     }
 
     private func authorizedBase(_ id: UUID) throws -> FolderBase {
+        if id == DownloadsAccess.id { return downloadsAccess.commandBase }
         let bases = try FolderBase.loadRegistered(from: defaults, bookmarks: bookmarks)
         guard let base = bases.first(where: { $0.id == id }), base.allowsWriting else {
             throw CocoaError(.fileWriteNoPermission)

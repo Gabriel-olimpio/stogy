@@ -242,6 +242,80 @@ struct OperationHistorySmoke {
         precondition(finalEntries.first { $0.action == .rename }?.undoneAt != nil)
         precondition(finalEntries.first { $0.action == .trash }?.undoneAt != nil)
         print("Histórico local: quatro ações, ordem, persistência, cancelamento, colisão, falha de gravação e desfazer movimentação, cópia, renomeação e envio ao Lixo após reabertura, com Lixo simulado.")
+        // Run the four actions without a Downloads grant, under an authorized parent.
+        try access.revoke()
+        let parent = root.appending(path: "Estudos", directoryHint: .isDirectory)
+        let origin = parent.appending(path: "Faculdade", directoryHint: .isDirectory)
+        let empty = origin.appending(path: "Vazia")
+        try files.createDirectory(at: empty, withIntermediateDirectories: true)
+        picker.register([parent])
+        await wait(picker, "cadastro da origem") { !picker.loading }
+        let sourceID = picker.bases.first { $0.path == parent.path }!.id
+        let commands: [(String, FileCommand.Action, String, URL)] = [
+            ("mova plano.pdf de Faculdade para Destino", .move, "plano.pdf", destination.appending(path: "plano.pdf")),
+            ("copy Notes.txt from Faculdade to Destino", .copy, "Notes.txt", destination.appending(path: "Notes.txt")),
+            ("renomeie Aula.pdf da pasta Faculdade para Aula final.pdf", .rename, "Aula.pdf", origin.appending(path: "Aula final.pdf")),
+            ("send Temp.txt from Faculdade to Trash", .trash, "Temp.txt", simulatedTrash.appending(path: "Temp.txt"))
+        ]
+        for (_, _, name, _) in commands {
+            try contents.write(to: origin.appending(path: name))
+        }
+        for command in ["mova plano.pdf de Faculdade para Faculdade", "copy Notes.txt from Vazia to Destino",
+                        "envie Temp.txt de Estudos ao Lixo", "renomeie Aula.pdf para Sem origem.pdf"] {
+            picker.resolveCommand(command)
+            await wait(picker, command) { if case .failed = picker.transferReview { return true }; return false }
+            picker.cancelReview()
+        }
+        picker.resolveCommand(commands[0].0)
+        await wait(picker, "prévia com origem cadastrada") { if case .ready = picker.transferReview { return true }; return false }
+        try bookmarks.remove(sourceID)
+        picker.confirmReview()
+        await wait(picker, "origem revogada antes da confirmação") { if case .failed = picker.transferReview { return true }; return false }
+        precondition(!files.fileExists(atPath: commands[0].3.path))
+        picker.cancelReview()
+        try bookmarks.save(parent, as: sourceID)
+
+        for (text, action, name, target) in commands {
+            let source = origin.appending(path: name)
+            picker.resolveCommand(text)
+            await wait(picker, text) { if case .ready = picker.transferReview { return true }; return false }
+            guard case .ready(let plan, let grant) = picker.transferReview else { fatalError(text) }
+            precondition(grant == sourceID && plan.action == action && plan.paths.source.path == source.path)
+            precondition(plan.paths.destination?.path == (action == .trash ? nil : target.path))
+            precondition(!files.fileExists(atPath: target.path))
+            if action == .trash {
+                picker.confirmReview()
+                guard case .ready = picker.transferReview else { fatalError("Lixo sem confirmação destrutiva") }
+            }
+            picker.confirmReview(destructive: action == .trash)
+            await wait(picker, text) { if case .completed = picker.transferReview { return true }; return false }
+            try check(Data(contentsOf: target) == contents)
+            precondition(files.fileExists(atPath: source.path) == (action == .copy))
+            picker.cancelReview()
+        }
+
+        let restored = OperationHistory(fileURL: storeURL, bookmarks: bookmarks, defaults: defaults,
+                                        downloadsAccess: access, sendToTrash: simulateUndoCopy)
+        let records = try restored.open().mainContext.fetch(FetchDescriptor<OperationHistoryEntry>())
+            .filter { $0.sourceBaseID == sourceID }
+        precondition(records.count == 4 && records.allSatisfy(\.canUndo))
+        for entry in records {
+            let preview = try await restored.prepareUndo(for: entry)
+            if entry.action == .move {
+                try bookmarks.remove(sourceID)
+                do {
+                    try await restored.undo(preview, for: entry, approved: true)
+                    preconditionFailure("Desfazer aceitou origem revogada")
+                } catch let error as CocoaError where error.code == .fileWriteNoPermission {}
+                precondition(entry.canUndo && !files.fileExists(atPath: entry.sourcePath))
+                try bookmarks.save(parent, as: sourceID)
+            }
+            try await restored.undo(preview, for: entry, approved: true)
+            try check(Data(contentsOf: URL(fileURLWithPath: entry.sourcePath)) == contents)
+            precondition(!files.fileExists(atPath: entry.destinationPath!) && !entry.canUndo)
+        }
+        print("OPS-01: quatro ações e desfazer após reabertura sem Downloads, revogação, mesma pasta e busca direta OK.")
+
     }
 
     static func check(_ condition: Bool, file: StaticString = #fileID, line: UInt = #line) {

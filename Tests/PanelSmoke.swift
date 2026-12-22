@@ -12,6 +12,7 @@ struct PanelSmoke {
             do {
                 try await checkMoveSelection()
                 if !CommandLine.arguments.contains("--move-only") {
+                    try await checkExplicitOrigin()
                     try await checkFolderPermissions()
                     try await checkDownloadsAccess()
                     try await checkPanel()
@@ -44,6 +45,105 @@ struct PanelSmoke {
             try await Task.sleep(for: .milliseconds(10))
         }
         precondition(panel.picker.needsAuthorization || !panel.picker.matches.isEmpty, "Listagem não terminou")
+    }
+
+    @MainActor
+    static func checkExplicitOrigin() async throws {
+        let files = FileManager.default
+        let root = files.homeDirectoryForCurrentUser.appending(path: "StogyOriginTest-\(UUID())")
+        try files.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: root) }
+        let downloads = root.appending(path: "Downloads")
+        let a = root.appending(path: "A/Física")
+        let b = root.appending(path: "B/Física")
+        let output = root.appending(path: "Entregas")
+        for folder in [downloads, a, b, output] {
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        for folder in [downloads, a, b] {
+            for file in ["Prova 1.pdf", "Prova 2.pdf"] {
+                try Data(folder.path.utf8).write(to: folder.appending(path: file))
+            }
+        }
+        let suite = "com.stogy.origin-tests.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let access = DownloadsAccess(directory: downloads, bookmarks: FolderBookmarkStore(directory: root.appending(path: "Grant")))
+        let picker = FolderPicker(defaults: defaults, bookmarks: FolderBookmarkStore(directory: root.appending(path: "Roots")),
+                                  downloadsAccess: access)
+        picker.register([a, b, output])
+        let panel = SearchPanel(folderPicker: picker)
+        defer { panel.orderOut(nil) }
+        panel.show()
+        try await waitForListing(in: panel)
+        precondition(panel.picker.needsAuthorization)
+
+        func submit(_ text: String, natural: Bool = false) {
+            guard let field = panel.firstResponder as? NSTextView else { fatalError("Campo sem foco") }
+            field.insertText(text, replacementRange: NSRange(location: 0, length: field.string.utf16.count))
+            press("\r", keyCode: 36, in: panel, modifiers: natural ? .option : [])
+        }
+        func wait(_ description: String, _ condition: () -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(4)
+            while !condition() && .now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+            precondition(condition(), "\(description): \(String(describing: picker.transferReview))")
+        }
+        submit("copie Prova de fisica para Entregas")
+        try await wait("Escolha da origem") { if case .choosingOrigin = picker.transferReview { return true }; return false }
+        precondition(Set(picker.matches.map(\.path)) == [a.path, b.path] && picker.highlighted == nil)
+        press("\r", keyCode: 36, in: panel)
+        press("\r", keyCode: 36, in: panel, modifiers: .command)
+        guard case .choosingOrigin = picker.transferReview else { fatalError("Origem ambígua confirmada") }
+        press("\u{F700}", keyCode: 126, in: panel)
+        let selected = picker.matches.last!
+        press("\r", keyCode: 36, in: panel)
+        try await wait("Escolha de arquivo") { if case .choosingSource = picker.transferReview { return true }; return false }
+        guard case .choosingSource(_, let candidates) = picker.transferReview else { fatalError("Faltou seleção") }
+        precondition(picker.highlighted == nil && candidates.count == 2)
+        precondition(candidates.allSatisfy { $0.url.deletingLastPathComponent().path == selected.path })
+        press("\u{F701}", keyCode: 125, in: panel)
+        press("\r", keyCode: 36, in: panel)
+        try await wait("Prévia da cópia") { if case .ready = picker.transferReview { return true }; return false }
+        guard case .ready(.copy(let copy, _), let id) = picker.transferReview else { fatalError("Faltou prévia") }
+        precondition(id == selected.baseID && copy.source == candidates[0].url)
+        precondition(copy.destination.deletingLastPathComponent().path == output.path)
+        press("\r", keyCode: 36, in: panel)
+        press("\u{1b}", keyCode: 53, in: panel)
+        precondition(!files.fileExists(atPath: copy.destination.path))
+        submit("Please move Prova 1.pdf from Física to Entregas.", natural: true)
+        try await wait("Origem em inglês") { if case .choosingOrigin = picker.transferReview { return true }; return false }
+        press("\u{1b}", keyCode: 53, in: panel)
+        try access.authorize(downloads)
+        submit("mova Prova 1.pdf de Inexistente para Entregas")
+        try await wait("Origem ausente") { if case .missingOrigin = picker.transferReview { return true }; return false }
+        picker.confirmReview()
+        precondition(!picker.moving && files.fileExists(atPath: downloads.appending(path: "Prova 1.pdf").path))
+        press("\u{1b}", keyCode: 53, in: panel)
+        submit("copy Prova 1.pdf from Física to Downloads")
+        try await wait("Origem para Downloads") { if case .choosingOrigin = picker.transferReview { return true }; return false }
+        press("\u{F701}", keyCode: 125, in: panel)
+        press("\r", keyCode: 36, in: panel)
+        try await wait("Colisão em Downloads") { if case .failed = picker.transferReview { return true }; return false }
+        guard case .failed(let reason) = picker.transferReview, reason.contains("Já existe") else { fatalError("Colisão ignorada") }
+        let data = try Data(contentsOf: downloads.appending(path: "Prova 1.pdf"))
+        precondition(data == Data(downloads.path.utf8))
+        press("\u{1b}", keyCode: 53, in: panel)
+        let newFolder = root.appending(path: "Originais")
+        try files.createDirectory(at: newFolder, withIntermediateDirectories: false)
+        let newFile = newFolder.appending(path: "Nota.txt")
+        try Data("teste".utf8).write(to: newFile)
+        let request = "mova Nota.txt de Originais para Entregas"
+        submit(request)
+        try await wait("Origem para autorizar") { if case .missingOrigin = picker.transferReview { return true }; return false }
+        panel.acceptMissingFolder(newFolder)
+        try await wait("Edição após autorizar origem") { !picker.loading && picker.screen == .downloads }
+        precondition(picker.transferReview == nil && (panel.firstResponder as? NSTextView)?.string == request)
+        precondition(files.fileExists(atPath: newFile.path) && !files.fileExists(atPath: output.appending(path: "Nota.txt").path))
+        press("\r", keyCode: 36, in: panel)
+        try await wait("Prévia após autorizar origem") { if case .ready = picker.transferReview { return true }; return false }
+        guard case .ready(let plan, _) = picker.transferReview else { fatalError("Sem prévia") }
+        precondition(plan.paths.source.path == newFile.path)
+        print("OPS-01: origem homônima, arquivo parcial, teclado sem Downloads, Esc, origem ausente e colisão OK.")
     }
 
     @MainActor
@@ -109,6 +209,8 @@ struct PanelSmoke {
         precondition(access.status() == .available)
         press("\u{1b}", keyCode: 53, in: panel)
         try await waitForListing(in: panel)
+        // The file list can finish before the native sheet has returned keyboard focus.
+        try await wait { panel.firstResponder is NSTextView }
         guard let editor = panel.firstResponder as? NSTextView else { fatalError("Campo sem foco") }
         let request = "copie Prova.txt para Revisao"
         editor.insertText(request, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
@@ -116,13 +218,13 @@ struct PanelSmoke {
         try await wait { if case .missingDestination = picker.transferReview { return true }; return false }
         try await cancelSelector(multiple: false)
         precondition(picker.commandText == request && picker.bases == first.bases)
-        panel.acceptDestination(root)
+        panel.acceptMissingFolder(root)
         guard case .failed = picker.transferReview else { fatalError("Pasta superior indevidamente aceita") }
         precondition(reopen().bases == first.bases)
         press("\u{1b}", keyCode: 53, in: panel)
         press("\r", keyCode: 36, in: panel)
         try await wait { if case .missingDestination = picker.transferReview { return true }; return false }
-        panel.acceptDestination(other)
+        panel.acceptMissingFolder(other)
         try await wait { !picker.loading }
         precondition(reopen().bases.count == 3 && picker.transferReview == nil)
         precondition(picker.screen == .downloads && (panel.firstResponder as? NSTextView)?.string == request)
@@ -137,7 +239,7 @@ struct PanelSmoke {
         picker.highlighted = personal.path
         picker.reviewCandidate()
         try await wait { if case .ready = picker.transferReview { return true }; return false }
-        guard case .ready(let preview) = picker.transferReview else { fatalError("Prévia ausente") }
+        guard case .ready(let preview, _) = picker.transferReview else { fatalError("Prévia ausente") }
         precondition(preview.paths.destination?.path == personal.appending(path: "Prova.txt").path)
         // Simulate revocation after preview by another instance of the settings screen.
         let settings = reopen()
@@ -347,7 +449,7 @@ struct PanelSmoke {
             if case .ready = folderPicker.transferReview { break }
             try await Task.sleep(for: .milliseconds(10))
         }
-        guard case .ready(let rename) = folderPicker.transferReview else {
+        guard case .ready(let rename, _) = folderPicker.transferReview else {
             fatalError("Prévia da renomeação em linguagem natural indisponível")
         }
         precondition(rename.action == .rename && rename.paths.source.lastPathComponent == "Relatório.pdf")
@@ -440,7 +542,7 @@ struct PanelSmoke {
 
         func expectMovePreview(to folder: URL, source: URL = original) async throws {
             try await waitForReview()
-            guard case .ready(let plan) = picker.transferReview else {
+            guard case .ready(let plan, _) = picker.transferReview else {
                 fatalError("Prévia de movimentação indisponível: \(String(describing: picker.transferReview))")
             }
             precondition(plan.action == .move && plan.paths.source.path == source.path)
@@ -476,7 +578,7 @@ struct PanelSmoke {
         for (text, action, destination) in reviews {
             submit(text)
             try await waitForReview()
-            guard case .ready(let plan) = picker.transferReview else { fatalError("Prévia ausente para \(text)") }
+            guard case .ready(let plan, _) = picker.transferReview else { fatalError("Prévia ausente para \(text)") }
             precondition(plan.action == action && plan.paths.source.path == spacedFile.path)
             precondition(plan.paths.destination?.path == destination?.path)
             press("\r", keyCode: 36, in: panel)
@@ -489,7 +591,7 @@ struct PanelSmoke {
 
         for text in ["mova p2.jpeg para “Físico Química", "mova p2.jpeg para Físico para Química",
                      "move p2.jpeg to A to B", "copy all PDFs from Downloads to Documents",
-                     "move the last 4 downloads to Recipes", "move p2.jpeg from Desktop to Compiladores"] {
+                     "move the last 4 downloads to Recipes", "move p2.jpeg from Desktop from Docs to Compiladores"] {
             submit(text)
             try await waitForReview()
             guard case .failed(let message) = picker.transferReview, message.contains("aspas") else {
@@ -503,7 +605,7 @@ struct PanelSmoke {
         try await expectMovePreview(to: compilers)
         submit("de o nome Avaliação final.jpeg ao arquivo p2.jpeg.", modifiers: .option)
         try await waitForReview()
-        guard case .ready(.rename(let preview)) = picker.transferReview else { fatalError("Faltou a prévia híbrida") }
+        guard case .ready(.rename(let preview), _) = picker.transferReview else { fatalError("Faltou a prévia híbrida") }
         precondition(preview.source.path == original.path && preview.destination.lastPathComponent == "Avaliação final.jpeg")
         press("\r", keyCode: 36, in: panel)
         press("\u{1b}", keyCode: 53, in: panel)
@@ -563,7 +665,7 @@ struct PanelSmoke {
         submit("renomeie RELATORIO.PDF para Novo nome.pdf")
         let report = try await chooseSource(from: ["Relatorio.pdf", "Relatório.pdf"])
         try await waitForReview()
-        guard case .ready(.rename(let rename)) = picker.transferReview else { fatalError("Faltou a renomeação") }
+        guard case .ready(.rename(let rename), _) = picker.transferReview else { fatalError("Faltou a renomeação") }
         precondition(rename.source.path == report.path && rename.destination.lastPathComponent == "Novo nome.pdf")
         press("\u{1b}", keyCode: 53, in: panel)
 
@@ -615,7 +717,7 @@ struct PanelSmoke {
         submit("envie 2027 ao Lixo")
         let onlyPhoto = try await chooseSource(from: ["p2_2027.jpeg"])
         try await waitForReview()
-        guard case .ready(.trash(let trash)) = picker.transferReview else { fatalError("Faltou a prévia do Lixo") }
+        guard case .ready(.trash(let trash), _) = picker.transferReview else { fatalError("Faltou a prévia do Lixo") }
         precondition(trash.source.path == onlyPhoto.path)
         press("\r", keyCode: 36, in: panel, modifiers: .command)
         press("\u{1b}", keyCode: 53, in: panel)
@@ -624,7 +726,7 @@ struct PanelSmoke {
         submit("Please make a copy of P2.JPEG in Compiladores.", modifiers: .option)
         let copySource = try await chooseSource(from: photos)
         try await waitForReview()
-        guard case .ready(.copy(let copy, _)) = picker.transferReview else { fatalError("Faltou a prévia de cópia") }
+        guard case .ready(.copy(let copy, _), _) = picker.transferReview else { fatalError("Faltou a prévia de cópia") }
         precondition(copy.source.path == copySource.path && copy.destination.lastPathComponent == copySource.lastPathComponent)
         let beforeApproval = try files.contentsOfDirectory(atPath: compilers.path)
         precondition(beforeApproval.isEmpty)
@@ -689,7 +791,7 @@ struct PanelSmoke {
             if case .ready = picker.transferReview { break }
             try await Task.sleep(for: .milliseconds(10))
         }
-        guard case .ready(let plan) = picker.transferReview else {
+        guard case .ready(let plan, _) = picker.transferReview else {
             fatalError("Prévia do texto ditado indisponível: \(String(describing: picker.transferReview))")
         }
         precondition(plan.action == .rename && plan.paths.destination?.path == destination.path)
@@ -823,7 +925,7 @@ struct PanelSmoke {
                 if case .ready = picker.transferReview { break }
                 try await Task.sleep(for: .milliseconds(10))
             }
-            guard case .ready(let plan) = picker.transferReview else { fatalError("Prévia do Lixo indisponível") }
+            guard case .ready(let plan, _) = picker.transferReview else { fatalError("Prévia do Lixo indisponível") }
             precondition(plan.action == .trash && plan.paths.source == source && plan.paths.destination == nil)
         }
 

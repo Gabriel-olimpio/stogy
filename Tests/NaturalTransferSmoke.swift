@@ -97,6 +97,11 @@ struct NaturalTransferSmoke {
     static func checkHybrid() async throws {
         // These examples are independent of the 83 requests used to compare the two routes.
         let pairs = [
+            ("Move f.pdf from Desktop to A.", "mova f.pdf de Desktop para A"),
+            ("Mova f.pdf de Documentos para A.", "move f.pdf from Documentos to A"),
+            ("de o nome b.txt ao arquivo a.txt da pasta Documentos.", "rename a.txt from Documentos to b.txt"),
+            ("Pode copiar “A de B.pdf” da pasta Viagem para Fotos?", "copy “A de B.pdf” from Viagem to Fotos"),
+            ("Please send f.pdf from My Exams to Trash.", "envie f.pdf de My Exams ao Lixo"),
             (#"Please move "Road to Rome.txt" into “Arte e Cultura”."#, #"move "Road to Rome.txt" to “Arte e Cultura”"#),
             (#"Please, move "Work, play and study.txt" into "Arte e Cultura"."#, #"move "Work, play and study.txt" to "Arte e Cultura""#),
             ("de o nome Prova final.jpeg ao arquivo p2.jpeg.", "renomeie p2.jpeg para Prova final.jpeg"),
@@ -122,9 +127,9 @@ struct NaturalTransferSmoke {
         }
         for text in [
             "Não mova f.pdf para A.", "Please don't delete f.pdf.", "Apague f.pdf sem passar pelo Lixo.",
-            "Move f.pdf from Desktop to A.", "Mova f.pdf de Documentos para A.", "Please move f.pdf to A or B.",
+            "Move f.pdf from X from Y to A.", "Mova f.pdf de ../Documentos para A.", "Please move f.pdf to A or B.",
             "Rename a.txt to b.txt and trash c.txt.", "Delete a.txt, b.txt.", "Mova “p2 para A.",
-            "De Documentos, renomeie a.txt para b.txt.", "de o nome b.txt ao arquivo a.txt da pasta Documentos.",
+            "De Documentos, renomeie a.txt para b.txt.", "Put a.txt from A or B in C.",
             "de o nome a ao arquivo b ao arquivo c.", "de o nome final.pdf", "não de o nome b.pdf ao arquivo a.pdf.",
             "Dê o nome a ao arquivo b ao arquivo c.", "Rename a to b to c.", "Copy ../f.pdf to A.", "Exclua todos os PDFs.", "Trash that file.",
             "Nao apague f.pdf.", "Apague f.pdf de vez.", "Delete f.pdf in Desktop.", "Delete f.pdf irreversibly.",
@@ -302,36 +307,39 @@ struct NaturalTransferSmoke {
             "Copie receita.pdf e bolo.txt para Bolos.",
             "Faça uma cópia de notas.txt em Receitas ou Aulas.",
             "Copie esse arquivo para Bolos.",
-            "Copie notas.txt da pasta Documentos para Aulas.",
             "Copie receita.pdf para Bolos e depois mova o original para Receitas.",
             "Renomeie receita.pdf.",
             "Renomeie notas.txt e agenda.ics para material.txt.",
             "Renomeie receita.pdf para bolo.pdf ou torta.pdf.",
             "Renomeie receita.pdf para bolo.pdf e depois mova bolo.pdf para Receitas.",
-            "Renomeie notas.txt da pasta Documentos para arquivo.txt.",
             "Apague recibo.pdf permanentemente.",
             "Esvazie a Lixeira.",
             "Jogue todos os PDFs baixados hoje no Lixo.",
             "Envie receita.pdf ou bolo.txt ao Lixo.",
-            "Jogue notas.txt da pasta Documentos no Lixo.",
             "Não exclua recibo.pdf.",
             "Apague a pasta Receitas.",
             "Copie receita.pdf para Bolos e jogue receita.pdf no Lixo.",
         ]
+        // OPS-01 now preserves these explicit origins. Authorization belongs to the resolver.
+        let explicit: [(String, FileCommand?)] = [
+            ("Copie notas.txt da pasta Documentos para Aulas.", try FileCommand(action: .copy, filename: "notas.txt", targetName: "Aulas", sourceName: "Documentos")),
+            ("Renomeie notas.txt da pasta Documentos para arquivo.txt.", try FileCommand(action: .rename, filename: "notas.txt", targetName: "arquivo.txt", sourceName: "Documentos")),
+            ("Jogue notas.txt da pasta Documentos no Lixo.", try FileCommand(action: .trash, filename: "notas.txt", targetName: "Lixo", sourceName: "Documentos"))
+        ]
         let portuguese = try moves.map { text, file, folder in
-            (text, try FileCommand(action: .move, filename: file, targetName: folder) as FileCommand?)
+            (text, try FileCommand(action: .move, filename: file, targetName: folder, sourceName: text.contains(" de Downloads ") ? "Downloads" : nil) as FileCommand?)
         } + copies.map { text, file, folder in
-            (text, try FileCommand(action: .copy, filename: file, targetName: folder) as FileCommand?)
+            (text, try FileCommand(action: .copy, filename: file, targetName: folder, sourceName: text.contains(" de Downloads ") ? "Downloads" : nil) as FileCommand?)
         } + renames.map { text, file, target in
             (text, try FileCommand(action: .rename, filename: file, targetName: target) as FileCommand?)
         } + trashRequests.map { text, file in
-            (text, try FileCommand(action: .trash, filename: file, targetName: "Lixo") as FileCommand?)
-        } + rejected.map { ($0, nil) }
+            (text, try FileCommand(action: .trash, filename: file, targetName: "Lixo", sourceName: text.contains(" de Downloads.") ? "Downloads" : nil) as FileCommand?)
+        } + rejected.map { ($0, nil) } + explicit
 
         let english: [(String, FileCommand?)] = [
             ("Move p2.jpeg to Compiladores", try FileCommand(action: .move, filename: "p2.jpeg", targetName: "Compiladores")),
             ("Please move Relatório de Março.pdf into Projetos.", try FileCommand(action: .move, filename: "Relatório de Março.pdf", targetName: "Projetos")),
-            ("Can you transfer p2 from Downloads to Físico Química?", try FileCommand(action: .move, filename: "p2", targetName: "Físico Química")),
+            ("Can you transfer p2 from Downloads to Físico Química?", try FileCommand(action: .move, filename: "p2", targetName: "Físico Química", sourceName: "Downloads")),
             ("Copy p2_25 to Compiladores", try FileCommand(action: .copy, filename: "p2_25", targetName: "Compiladores")),
             ("Please make a copy of Receita.pdf in Bolos.", try FileCommand(action: .copy, filename: "Receita.pdf", targetName: "Bolos")),
             ("Could you duplicate notes.txt in Projetos?", try FileCommand(action: .copy, filename: "notes.txt", targetName: "Projetos")),
@@ -342,14 +350,14 @@ struct NaturalTransferSmoke {
             ("Please delete agenda.ics.", try FileCommand(action: .trash, filename: "agenda.ics", targetName: "Lixo")),
             ("Move the last 4 downloads to Recipes", nil),
             ("Copy all PDFs from Downloads to Documents", nil),
-            ("Please move receita.pdf from Desktop to Bolos.", nil),
+            ("Please move receita.pdf from Desktop to Bolos.", try FileCommand(action: .move, filename: "receita.pdf", targetName: "Bolos", sourceName: "Desktop")),
             ("Rename a.txt to b.txt or c.txt.", nil),
             ("Copy a.txt and b.txt to Receitas.", nil),
             ("Move p2 to Projetos or Aulas.", nil),
             ("Do not delete receita.pdf.", nil),
             ("Permanently delete a.txt.", nil),
             ("Empty the Trash.", nil),
-            ("Send notes.txt from Documents to Trash.", nil),
+            ("Send notes.txt from Documents to Trash.", try FileCommand(action: .trash, filename: "notes.txt", targetName: "Lixo", sourceName: "Documents")),
             ("Copy a.txt to Projects and delete the original.", nil),
             ("What is the size of receita.pdf?", nil),
             ("Please trash the folder Receitas.", nil)

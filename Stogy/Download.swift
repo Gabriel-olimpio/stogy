@@ -1,13 +1,13 @@
 import Foundation
 import StogyCore
 
-/// The source grant is independent of destination folders and never joins their search index.
-struct DownloadsAccess: Sendable {
+/// Downloads stays independent of registered folders and never joins the recursive search index.
+struct DownloadsAccess: Equatable, Sendable {
     static let standard = DownloadsAccess(
         directory: .downloadsDirectory,
         bookmarks: FolderBookmarkStore(directory: URL.applicationSupportDirectory.appending(path: "Stogy/DownloadsAccess"))
     )
-    private static let id = UUID(uuidString: "756C88CC-9CA4-41DF-942A-E9E60421C970")!
+    static let id = UUID(uuidString: "756C88CC-9CA4-41DF-942A-E9E60421C970")!
     let directory: URL
     let bookmarks: FolderBookmarkStore
 
@@ -69,11 +69,13 @@ struct DownloadsAccess: Sendable {
 struct Download: Identifiable, Sendable {
     let url: URL
     let date: Date
+    let sourceBaseID: UUID?
 
     var id: URL { url }
     var name: String { url.lastPathComponent }
 
-    init(url: URL, addedAt: Date?, modifiedAt: Date?) {
+    init(url: URL, addedAt: Date?, modifiedAt: Date?, sourceBaseID: UUID? = nil) {
+        self.sourceBaseID = sourceBaseID
         self.url = url
         date = addedAt ?? modifiedAt ?? .distantPast
     }
@@ -83,7 +85,7 @@ struct Download: Identifiable, Sendable {
         return query.isEmpty || name.localizedStandardContains(query)
     }
 
-    static func list(in directory: URL) throws -> [Download] {
+    static func list(in directory: URL, sourceBaseID: UUID? = nil) throws -> [Download] {
         let files = FileManager.default
         let keys: Set<URLResourceKey> = [
             .isRegularFileKey, .isSymbolicLinkKey, .addedToDirectoryDateKey, .contentModificationDateKey
@@ -95,7 +97,7 @@ struct Download: Identifiable, Sendable {
             try Task.checkCancellation()
             guard let values = try? url.resourceValues(forKeys: keys),
                   values.isRegularFile == true, values.isSymbolicLink == false else { return nil }
-            return Download(url: url, addedAt: values.addedToDirectoryDate, modifiedAt: values.contentModificationDate)
+            return Download(url: url, addedAt: values.addedToDirectoryDate, modifiedAt: values.contentModificationDate, sourceBaseID: sourceBaseID)
         }.sorted {
             if $0.date == $1.date { return $0.name < $1.name }
             return $0.date > $1.date

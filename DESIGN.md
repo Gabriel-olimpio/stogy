@@ -72,15 +72,17 @@ Campo tem foco ao abrir. Ações rápidas preenchem o comando ou abrem um fluxo 
 
 O idioma do comando independe da interface. Mostre um exemplo de sintaxe no idioma do verbo digitado. Preserve o texto original, os nomes reais e os caminhos nas duas rotas. Enter revisa o comando escrito e ⌥Enter interpreta um pedido em linguagem natural. As mensagens, os esclarecimentos e as confirmações seguem o idioma da interface. Pedidos de exclusão em qualquer idioma passam pela mesma confirmação destrutiva do Lixo.
 
+A dica de sintaxe mostra onde indicar a origem e identifica Downloads como padrão. Com origem explícita, permita revisar o comando mesmo sem acesso a Downloads. Resolva ambiguidades na ordem origem, arquivo e destino. Mostre os caminhos das pastas homônimas, sem pré-selecionar nenhuma. ↑/↓ destaca uma opção e Enter avança até a prévia. Esc devolve o comando para edição.
+
 #### Acesso a Downloads
 
-Quando faltar uma autorização válida, mantenha o campo de comandos, **Pastas autorizadas** e **Configurar pastas** disponíveis. Mostre uma explicação breve e a ação **Autorizar Downloads**. Enter abre o seletor de pastas do macOS. Cancelar preserva o texto. Após a autorização, recarregue a lista com o filtro atual e devolva o foco ao campo. A abertura do launcher com permissão válida dispensa o seletor.
+Quando faltar uma autorização válida, mantenha o campo de comandos, **Pastas autorizadas** e **Configurar pastas** disponíveis. Mostre uma explicação breve e a ação **Autorizar Downloads**. Com o campo vazio, Enter abre o seletor de pastas do macOS. Cancelar preserva o texto. Após a autorização, recarregue a lista com o filtro atual e devolva o foco ao campo. A abertura do launcher com permissão válida dispensa o seletor.
 
 #### Configurar pastas
 
-Separar a origem Downloads das pastas de busca e destino. Manter o título e o rodapé fixos, com lista rolável, nomes, caminhos e avisos para cadastros indisponíveis ou apenas de leitura. Cada acesso tem sua própria ação de revogação. Explicar a cobertura de subpastas e autorizações sobrepostas.
+Mostrar Downloads em **Origem padrão** e as demais pastas em **Origens, destinos e busca**. Manter o título e o rodapé fixos, com lista rolável, nomes, caminhos e avisos para cadastros indisponíveis ou apenas de leitura. Cada acesso tem sua própria ação de revogação. Explicar a cobertura de subpastas e autorizações sobrepostas.
 
-**Adicionar pastas…** ou **⌘O** abre o seletor múltiplo do macOS. A reautorização e **Autorizar destino…** usam seleção única. Em destino ausente, oferecer edição, configuração e autorização contextual. Cancelar mantém o pedido. Autorizar devolve o texto ao campo com foco para uma nova revisão. Nunca confirmar automaticamente.
+**Adicionar pastas…** ou **⌘O** abre o seletor múltiplo do macOS. A reautorização, **Autorizar origem…** e **Autorizar destino…** usam seleção única. Em origem ou destino ausente, oferecer edição, configuração e autorização contextual. Cancelar mantém o pedido. Autorizar devolve o texto ao campo com foco para uma nova revisão. Nunca confirmar automaticamente.
 
 #### Busca por nome em pastas autorizadas
 

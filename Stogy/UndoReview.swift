@@ -191,7 +191,7 @@ struct UndoReview: View {
         case let error as TrashError:
             error.localizedDescription
         default:
-            entry.action == .rename ? "Confira se Downloads está disponível e se o Stogy tem acesso à pasta."
+            entry.action == .rename ? "Confira se a pasta de origem continua disponível e autorizada."
                 : "Confira se as pastas continuam disponíveis e autorizadas em Configurar pastas."
         }
     }
