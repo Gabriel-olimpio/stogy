@@ -286,7 +286,7 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
     private func goBack() {
         guard !folderPicker.moving else { return }
         folderPicker.moveError = nil
-        if case .completed = folderPicker.transferReview {
+        if folderPicker.hasResult {
             folderPicker.cancelReview()
             orderOut(nil)
             return
@@ -714,9 +714,13 @@ private struct SearchContent: View {
         case .resolvingCommand(let action):
             let title = action == .rename || action == .trash ? "Localizando arquivo…" : "Localizando arquivo e pasta…"
             LauncherStatus(title: title, symbol: "magnifyingglass", busy: true)
-        case .choosingSource(_, let files):
+        case .choosingSource(let command, let files, let selected):
             VStack(alignment: .leading, spacing: 0) {
-                clarification(files.count == 1 ? "É este o arquivo?" : "Qual arquivo você quer usar?")
+                if command.filenames.count > 1 {
+                    clarification("Arquivo \(selected.count + 1) de \(command.filenames.count) · Qual é “\(command.filenames[selected.count])”?")
+                } else {
+                    clarification(files.count == 1 ? "É este o arquivo?" : "Qual arquivo você quer usar?")
+                }
                 SourceResults(picker: folderPicker, files: files)
             }
         case .choosingOrigin(let command):
@@ -741,6 +745,19 @@ private struct SearchContent: View {
             LauncherStatus(title: "Preparando a prévia…", symbol: "doc.text.magnifyingglass", busy: true)
         case .ready(let plan, _):
             TransferPreviewView(action: plan.action, source: plan.paths.source, destination: plan.paths.destination)
+        case .batchReady(let plans, _):
+            BatchTransferView(plans: plans)
+        case .checkingBatch:
+            LauncherStatus(title: "Revalidando a seleção…", symbol: "doc.text.magnifyingglass", busy: true)
+        case .batchProgress(let action, let processed, let total):
+            VStack(spacing: 12) {
+                Text(action == .move ? "Movendo arquivos…" : "Copiando arquivos…").font(.headline)
+                ProgressView(value: Double(processed), total: Double(total)).frame(width: 220)
+                Text("\(processed) de \(total) processados").monospacedDigit()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .batchCompleted(let plans, let failures):
+            BatchTransferView(plans: plans, failures: failures)
         case .executing(let action):
             LauncherStatus(title: action.progressTitle, symbol: action.launcherSymbol, busy: true)
         case .completed(let destination, let action):
@@ -750,7 +767,8 @@ private struct SearchContent: View {
                            symbol: "exclamationmark.triangle", tone: .destructive)
         case nil:
             if folderPicker.screen == .downloads, let action = FileCommand.action(in: picker.query) {
-                LauncherStatus(title: "Formato do comando", detail: "\(FileCommand.example(for: picker.query) ?? action.example)\nSem origem indicada, a busca usa Downloads.",
+                let listHint = action == .move || action == .copy ? "\nPara vários arquivos, use vírgulas, “e” ou “and”." : ""
+                LauncherStatus(title: "Formato do comando", detail: "\(FileCommand.example(for: picker.query) ?? action.example)\(listHint)\nSem origem indicada, a busca usa Downloads.",
                                symbol: action.launcherSymbol)
             } else if folderPicker.screen == .downloads, picker.needsAuthorization {
                 LauncherStatus(title: "Downloads sem acesso", detail: "Autorize Downloads ou indique outra origem no comando.\n\(picker.message)", symbol: "folder.badge.plus")
@@ -769,6 +787,18 @@ private struct SearchContent: View {
                 }
             }
         }
+    }
+
+    private func confirmButton(_ title: String) -> some View {
+        Button(action: confirmTransfer) {
+            HStack(spacing: 8) {
+                Text(title)
+                Text("⌘↵").font(.system(size: 12))
+            }
+        }
+        .buttonStyle(LauncherButtonStyle(kind: .primary))
+        .accessibilityLabel(title)
+        .accessibilityHint("Pressione Comando e Enter para confirmar")
     }
 
     private var footer: some View {
@@ -812,7 +842,7 @@ private struct SearchContent: View {
                 Button("Mostrar no Finder", action: advance)
                     .buttonStyle(LauncherButtonStyle(kind: .primary))
                     .disabled(fileSearch.highlighted == nil)
-            } else if case .completed = folderPicker.transferReview {
+            } else if folderPicker.hasResult {
                 Spacer()
                 Button("Concluir", action: goBack)
                     .buttonStyle(LauncherButtonStyle(kind: .primary))
@@ -837,19 +867,13 @@ private struct SearchContent: View {
                         .help("Selecionar a pasta no macOS (⌘O)")
                 } else if case .failed = folderPicker.transferReview {
                     Button("Configurar pastas", action: configure).buttonStyle(LauncherButtonStyle())
+                } else if case .batchReady(let plans, _) = folderPicker.transferReview, let first = plans.first {
+                    confirmButton(first.action.batchTitle(plans.count))
                 } else if case .ready(let plan, _) = folderPicker.transferReview, plan.action == .trash {
                     Button(plan.action.confirmationTitle, role: .destructive, action: confirmTrash)
                         .buttonStyle(LauncherButtonStyle(kind: .destructive))
                 } else if case .ready(let plan, _) = folderPicker.transferReview {
-                    Button(action: confirmTransfer) {
-                        HStack(spacing: 8) {
-                            Text(plan.action.confirmationTitle)
-                            Text("⌘↵").font(.system(size: 12))
-                        }
-                    }
-                    .buttonStyle(LauncherButtonStyle(kind: .primary))
-                    .accessibilityLabel(plan.action.confirmationTitle)
-                    .accessibilityHint("Pressione Comando e Enter para confirmar")
+                    confirmButton(plan.action.confirmationTitle)
                 } else if case .choosingSource = folderPicker.transferReview {
                     Text("↑↓ Selecionar")
                         .foregroundStyle(.secondary)

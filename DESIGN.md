@@ -110,6 +110,8 @@ O botão **Pastas autorizadas** e o atalho **⌘F** abrem a busca no mesmo paine
 
 Mostrar origem, destino real, quantidade e ação. Agrupar origem/destino quando comuns a todos; em operações heterogêneas, exibir destino por linha. Em renomeação, mostrar nome antigo → novo. Caminhos completos acessíveis via detalhes/tooltip e VoiceOver. Se lista longa, rolagem e contador; nunca ocultar itens do plano confirmado. Confirmar com botão explícito; Enter simples não confirma. Ao editar ou voltar, invalidar a aprovação anterior e reconstruir o plano.
 
+Nos lotes de movimentação e cópia, mostrar a quantidade no título e no botão, os caminhos comuns e uma linha para cada arquivo, na ordem do pedido. Usar a mesma lista para exibir o resultado, com o total efetivo e o motivo ao lado de cada falha. Durante a escolha de candidatos, identificar o nome solicitado e sua posição na lista.
+
 ### 3.3 Ambiguity — Esclarecimento
 
 Exibir pergunta curta e lista de opções reais (nome + caminho). Setas selecionam, Enter escolhe e volta ao planejamento; não executa. Se nada encontrado, explicar e oferecer editar/cadastrar pasta autorizada. Não inventar resultados ou selecionar destino ambíguo automaticamente.

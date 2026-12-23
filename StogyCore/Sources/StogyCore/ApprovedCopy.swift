@@ -6,6 +6,13 @@ public struct CopyPlan: Sendable {
 
     public var source: URL { transfer.source }
     public var destination: URL { transfer.destination }
+
+    /// Check the reviewed snapshot without publishing any file.
+    public func revalidate(withinSource source: URL, withinDestination destination: URL) throws {
+        try transfer.requireSourceAuthorization(at: source)
+        try transfer.requireDestinationAuthorization(at: destination)
+        try transfer.withRevalidatedDirectories { _ in }
+    }
 }
 
 public struct CopyReceipt: Codable, Sendable {

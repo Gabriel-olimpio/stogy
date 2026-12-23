@@ -98,7 +98,7 @@ struct PanelSmoke {
         let selected = picker.matches.last!
         press("\r", keyCode: 36, in: panel)
         try await wait("Escolha de arquivo") { if case .choosingSource = picker.transferReview { return true }; return false }
-        guard case .choosingSource(_, let candidates) = picker.transferReview else { fatalError("Faltou seleção") }
+        guard case .choosingSource(_, let candidates, _) = picker.transferReview else { fatalError("Faltou seleção") }
         precondition(picker.highlighted == nil && candidates.count == 2)
         precondition(candidates.allSatisfy { $0.url.deletingLastPathComponent().path == selected.path })
         press("\u{F701}", keyCode: 125, in: panel)
@@ -143,6 +143,38 @@ struct PanelSmoke {
         try await wait("Prévia após autorizar origem") { if case .ready = picker.transferReview { return true }; return false }
         guard case .ready(let plan, _) = picker.transferReview else { fatalError("Sem prévia") }
         precondition(plan.paths.source.path == newFile.path)
+        press("\u{1b}", keyCode: 53, in: panel)
+        submit("copie Nota.txt e Prova de Originais para Entregas")
+        try await wait("Arquivo ausente no lote") { if case .failed = picker.transferReview { return true }; return false }
+        press("\u{1b}", keyCode: 53, in: panel)
+        for name in ["Prova 1.pdf", "Prova 2.pdf"] {
+            try Data("prova".utf8).write(to: newFolder.appending(path: name))
+        }
+        for natural in [false, true] {
+            submit(natural ? "Please copy Nota.txt and Prova from Originais to Entregas."
+                           : "copie Nota.txt e Prova de Originais para Entregas", natural: natural)
+            try await wait("Escolha do segundo arquivo") { picker.isChoosingCandidate }
+            guard case .choosingSource(_, let options, let prior) = picker.transferReview else { fatalError("Faltou escolha") }
+            precondition(prior.map(\.url.path) == [newFile.path] && options.count == 2 && picker.highlighted == nil)
+            press("\u{F701}", keyCode: 125, in: panel)
+            press("\r", keyCode: 36, in: panel)
+            try await wait("Revisão do lote") { if case .batchReady = picker.transferReview { return true }; return false }
+            guard case .batchReady(let plans, _) = picker.transferReview else { fatalError("Sem prévia") }
+            precondition(plans.map { $0.paths.source.path } == [newFile.path, options[0].url.path])
+            press("\r", keyCode: 36, in: panel)
+            guard case .batchReady = picker.transferReview else { fatalError("Enter confirmou o lote") }
+            if !natural {
+                press("\u{1b}", keyCode: 53, in: panel)
+                precondition(!files.fileExists(atPath: output.appending(path: "Nota.txt").path))
+            } else {
+                press("\r", keyCode: 36, in: panel, modifiers: .command)
+                try await wait("Resultado do lote") { picker.hasResult }
+                guard case .batchCompleted(_, let errors) = picker.transferReview else { fatalError("Lote sem resultado") }
+                precondition(errors.isEmpty && plans.allSatisfy { files.fileExists(atPath: $0.paths.destination!.path) })
+                precondition(!files.fileExists(atPath: output.appending(path: options[1].name).path))
+            }
+        }
+        print("OPS-02: seleção parcial por teclado, lista da prévia, Esc, Enter protegido e ⌘Enter OK.")
         print("OPS-01: origem homônima, arquivo parcial, teclado sem Downloads, Esc, origem ausente e colisão OK.")
     }
 
@@ -641,7 +673,7 @@ struct PanelSmoke {
 
         func chooseSource(from expected: Set<String>) async throws -> URL {
             try await waitForReview()
-            guard case .choosingSource(_, let candidates) = picker.transferReview else {
+            guard case .choosingSource(_, let candidates, _) = picker.transferReview else {
                 fatalError("Faltou a escolha do arquivo para \(expected)")
             }
             precondition(Set(candidates.map(\.name)) == expected && picker.highlighted == nil)

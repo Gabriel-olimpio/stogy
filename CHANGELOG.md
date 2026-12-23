@@ -2,6 +2,8 @@
 
 ## Em desenvolvimento
 
+- **Listas explícitas para mover e copiar** em português e inglês. A prévia reúne todos os arquivos e a confirmação revalida a seleção inteira antes de começar. O resultado identifica falhas por arquivo e o histórico registra cada sucesso para desfazer individualmente.
+
 - **Origem explícita** em português e inglês. Comandos como `mova prova.pdf de Faculdade para Compiladores` e `copy prova.pdf from Faculdade to Projetos` usam as pastas autorizadas. Renomear e enviar ao Lixo também aceitam origem. O painel pede esclarecimento para pastas homônimas e o histórico conserva a origem para desfazer. Sem origem indicada, o padrão continua sendo Downloads.
 
 - **Configurar pastas** permite adicionar várias pastas pelo seletor do macOS, conferir os caminhos, reautorizar e revogar acessos individualmente. Downloads tem controle próprio. Se faltar um destino, é possível autorizá-lo e voltar ao comando para revisão.

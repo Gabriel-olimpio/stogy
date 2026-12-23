@@ -101,7 +101,6 @@ import Testing
         "mova Relatório para Ana.pdf para Receitas",
         "mova a.txt para A para B",
         "copie a.txt para A ou B",
-        "mova a.txt e b.txt para Receitas",
         "envie a.txt e b.txt ao Lixo",
         "renomeie a.txt para b.txt e apague o original",
         "renomeie a.txt para novo nome e envie ao Lixo",
@@ -120,8 +119,6 @@ import Testing
         #"envie "a.txt" ao Lixo e esvazie"#,
         #"renomeie "a.txt" e "b.txt" para "novo.txt""#,
         #"renomeie "a.txt" para "novo.txt" e substitua o existente"#,
-        #"copie "a.txt" e "b.txt" para "Receitas""#,
-        #"mova "a.txt" e "b.txt" para "Receitas""#,
         #"mova "a.txt" para "Receitas" e apague a origem"#,
         #"mova “a.txt" para "Receitas""#,
         #"mova "a.txt" para """#
@@ -179,7 +176,7 @@ import Testing
         "copy a from ../Documents to B", "mova a.txt de .. para B", "delete a from A or B",
         "mova a.txt de para Aulas", "apague a.txt de",
         "mova p2 de A ou B para C", "move a from to B", "copy a from A to B to C",
-        "move a to Projects or Receitas", "copy a and b to Work", "rename a to b and delete it",
+        "move a to Projects or Receitas", "rename a to b and delete it",
         "copy a to Work and then move it", "send a and b to Trash", "delete a.txt permanently",
         "trash the folder Receitas", "delete all files", "apague todos os arquivos",
         "send a to Projects", "move a para Work", "rename a to b to c",
@@ -223,5 +220,32 @@ import Testing
         #expect(FileCommand.action(in: "Copiadora.pdf") == nil)
         #expect(FileCommand.action(in: "Renomeados.pdf") == nil)
         #expect(FileCommand.action(in: "Receitas da Ana") == nil)
+    }
+
+    @Test func parsesExplicitFileListsInOrder() throws {
+        let pt = try FileCommand(parsing: #"mova “A e B.pdf”, p2 e "Plano de aula.txt" de Física para Arte e Cultura"#)
+        let en = try FileCommand(parsing: #"move "A e B.pdf", p2, and "Plano de aula.txt" from Física to Arte e Cultura"#)
+        #expect(pt == en)
+        #expect(pt.filenames == ["A e B.pdf", "p2", "Plano de aula.txt"])
+        #expect(pt.filename == nil)
+        #expect(pt.sourceName == "Física")
+        #expect(pt.targetName == "Arte e Cultura")
+        let copy = try FileCommand(parsing: #"copy "A, B and C", notes.txt to Work"#)
+        #expect(copy.action == .copy)
+        #expect(copy.sourceName == nil)
+        #expect(copy.filenames == ["A, B and C", "notes.txt"])
+        #expect(try FileCommand(parsing: "mova a.txt e b.txt para Receitas").filenames == ["a.txt", "b.txt"])
+        #expect(try FileCommand(parsing: #"copie "a.txt" e "b.txt" para "Receitas""#).filenames == ["a.txt", "b.txt"])
+        #expect(try FileCommand(parsing: #"move "a and b.txt" to Work"#).filename == "a and b.txt")
+    }
+
+    @Test(arguments: [
+        "copy a and a to Work", "copie a, , b para Y", "move ,a to B", "move a, to Work",
+        "mova a e ../b para Y", "copy a and all files to Work", "mova a e apague b para X",
+        "copy a and b from X or Z to Y", "rename a and b to C", "delete a, b",
+        #"move "a" and "b" to Trash"#, "mova a e b para o Lixo", "envie a, b ao Lixo"
+    ])
+    func rejectsUnsafeLists(_ input: String) {
+        #expect(throws: FileCommand.ParseError.self) { try FileCommand(parsing: input) }
     }
 }

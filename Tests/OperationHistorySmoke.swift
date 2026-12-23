@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import StogyCore
 import SwiftData
 
@@ -316,6 +317,127 @@ struct OperationHistorySmoke {
         }
         print("OPS-01: quatro ações e desfazer após reabertura sem Downloads, revogação, mesma pasta e busca direta OK.")
 
+        try await checkBatches(picker, history: history, bookmarks: bookmarks, sourceID: sourceID,
+                               parent: parent, origin: origin, destination: destination)
+    }
+
+    @MainActor
+    static func checkBatches(
+        _ picker: FolderPicker, history: OperationHistory, bookmarks: FolderBookmarkStore,
+        sourceID: UUID, parent: URL, origin: URL, destination: URL
+    ) async throws {
+        let files = FileManager.default
+        let contents = Data("arquivo fictício".utf8)
+        func entries() throws -> [OperationHistoryEntry] {
+            try history.open().mainContext.fetch(FetchDescriptor<OperationHistoryEntry>())
+        }
+        let batchNames = ["Resumo.txt", "Lista de exercícios.pdf", "Mapa.png"]
+        let sources = batchNames.map { origin.appending(path: $0) }
+        let targets = batchNames.map { destination.appending(path: $0) }
+        for file in sources { try contents.write(to: file) }
+        let move = #"mova resumo, “Lista de exercícios.pdf” e Mapa.png de Faculdade para Destino"#
+        let copy = #"copy Resumo.txt and "Lista de exercícios.pdf" from Faculdade to Destino"#
+        let before = try entries().count
+        func preview(_ command: String) async {
+            picker.cancelReview()
+            picker.resolveCommand(command)
+            await wait(picker, command) { if case .batchReady = picker.transferReview { return true }; return false }
+        }
+        func blocked(_ reason: String) async {
+            await wait(picker, reason) { if case .failed = picker.transferReview { return true }; return false }
+            precondition(sources.allSatisfy { files.fileExists(atPath: $0.path) })
+            precondition(!files.fileExists(atPath: targets[0].path))
+        }
+        picker.interpretCommand("Please copy Resum and exercícios from Faculdade to Destino.")
+        for index in 0..<2 {
+            await wait(picker, "escolha \(index + 1) do lote") { picker.isChoosingCandidate }
+            guard case .choosingSource(_, let options, let previous) = picker.transferReview else {
+                fatalError("Escolha de arquivo ausente")
+            }
+            precondition(previous.count == index && options.count == 1 && picker.highlighted == nil)
+            picker.moveSelection(by: 1)
+            picker.reviewCandidate()
+        }
+        await wait(picker, "prévia após duas escolhas") { if case .batchReady = picker.transferReview { return true }; return false }
+        guard case .batchReady(let selected, _) = picker.transferReview else { fatalError("Faltou a lista") }
+        precondition(selected.map { $0.paths.source.path } == sources.prefix(2).map(\.path))
+        picker.cancelReview()
+        for command in ["mova Resumo.txt e resumo de Faculdade para Destino",
+                        "mova Resumo.txt e ausente.pdf de Faculdade para Destino"] {
+            picker.resolveCommand(command)
+            await blocked(command)
+            picker.cancelReview()
+        }
+        try contents.write(to: targets[1])
+        picker.resolveCommand(move)
+        await blocked("colisão no segundo item antes da prévia")
+        try files.removeItem(at: targets[1])
+        await preview(move)
+        guard case .batchReady(let plans, let id) = picker.transferReview else { fatalError("Sem plano") }
+        precondition(id == sourceID && plans.map { $0.paths.source.path } == sources.map(\.path))
+        precondition(plans.compactMap { $0.paths.destination?.path } == targets.map(\.path))
+        picker.cancelReview()
+        picker.confirmReview()
+        precondition(!picker.moving && targets.allSatisfy { !files.fileExists(atPath: $0.path) })
+
+        await preview(move)
+        try Data("conteúdo alterado".utf8).write(to: sources[2])
+        picker.confirmReview()
+        await blocked("último arquivo alterado após prévia")
+        await preview(copy)
+        try contents.write(to: targets[1])
+        picker.confirmReview()
+        await blocked("colisão após prévia")
+        try files.removeItem(at: targets[1])
+        await preview(move)
+        try bookmarks.remove(sourceID)
+        picker.confirmReview()
+        await blocked("acesso revogado")
+        try bookmarks.save(parent, as: sourceID)
+        try check(entries().count == before)
+
+        await preview(copy)
+        picker.confirmReview()
+        picker.confirmReview()
+        await wait(picker, "cópia confirmada uma vez") { picker.hasResult }
+        guard case .batchCompleted(let copies, let errors) = picker.transferReview else { fatalError("Sem resultado") }
+        precondition(errors.isEmpty && copies.count == 2)
+        let copied = try entries().filter { $0.action == .copy && sources.map(\.path).contains($0.sourcePath) }
+        precondition(copied.count == 2 && copied.allSatisfy(\.canUndo))
+        for entry in copied {
+            let undo = try await history.prepareUndo(for: entry)
+            try await history.undo(undo, for: entry, approved: true)
+            try check(Data(contentsOf: URL(fileURLWithPath: entry.sourcePath)) == contents)
+        }
+
+        await preview(move)
+        let extra = origin.appending(path: "Resumo novo.txt")
+        try contents.write(to: extra)
+        // Inject a collision deterministically after publication of the first item.
+        let outsider = Data("preservar".utf8)
+        let subscription = picker.$transferReview.sink { review in
+            if case .batchProgress(_, 1, _) = review {
+                do { try outsider.write(to: targets[1], options: .withoutOverwriting) }
+                catch { preconditionFailure("Não foi possível simular a colisão: \(error)") }
+            }
+        }
+        picker.confirmReview()
+        await wait(picker, "falha parcial do lote") { picker.hasResult }
+        subscription.cancel()
+        guard case .batchCompleted(let moved, let failures) = picker.transferReview else { fatalError("Sem resultado parcial") }
+        precondition(moved.count == 3 && failures.count == 1 && failures[sources[1]]?.contains("Já existe") == true)
+        try check(Data(contentsOf: targets[1]) == outsider)
+        try check(Data(contentsOf: sources[1]) == contents)
+        precondition(files.fileExists(atPath: extra.path))
+        let succeeded = try entries().filter { $0.action == .move && sources.map(\.path).contains($0.sourcePath) }
+        precondition(Set(succeeded.map(\.sourcePath)) == [sources[0].path, sources[2].path])
+        try check(entries().count == before + 4)
+        for entry in succeeded {
+            let undo = try await history.prepareUndo(for: entry)
+            try await history.undo(undo, for: entry, approved: true)
+        }
+        precondition(sources.allSatisfy { files.fileExists(atPath: $0.path) })
+        print("OPS-02: cópia, lote bloqueado antes de iniciar, movimento parcial 2/3, histórico e desfazer individuais OK.")
     }
 
     static func check(_ condition: Bool, file: StaticString = #fileID, line: UInt = #line) {

@@ -82,7 +82,7 @@ enum NaturalTransferInterpreter {
             #"\b(?:esse|este|aquele)\s+arquivo\b|\b(?:this|that)\s+(?:file|one)\b"#,
             #"\b(?:trash|delete|send|move|copy)\s+(?:the\s+)?folder\b|\b(?:apague|exclua|envie|mova|copie)\s+(?:a|uma|essa)\s+pasta\b"#,
             #"^de\s+(?!downloads\b|o\s+nome\s+)\S|\b(?:delete|trash|rename)\b.*\bin\s+(?!downloads\b)"#,
-            #"\b(?:depois|then|and|e|ou|or)\b"#,
+            #"\b(?:depois|then|ou|or)\b"#,
         ]
         guard !blocked.contains(where: { instruction.range(of: $0, options: options) != nil }) else {
             throw NaturalTransferError.unsupportedRequest
@@ -123,9 +123,6 @@ enum NaturalTransferInterpreter {
             var operands = String(body[prefix.upperBound...])
             operands = operands.replacingOccurrences(of: #"^(?:o arquivo(?: de downloads)?|the file)\s+"#, with: "", options: options)
             guard let action = FileCommand.action(in: verb) else { continue }
-            if operands.replacingOccurrences(of: quoted, with: "", options: .regularExpression).contains(",") {
-                throw NaturalTransferError.unsupportedRequest
-            }
             let english = ["move", "copy", "rename", "send", "delete"].contains(verb)
             let separator = english ? " to " : " para "
             let connector: String
@@ -155,13 +152,21 @@ enum NaturalTransferInterpreter {
             guard let command = try? FileCommand(parsing: body) else {
                 throw NaturalTransferError.unsupportedRequest
             }
-            return try validatedTransfer(action: command.action, filename: command.filename,
+            // Only deterministic rules may form a list. Never reduce it to one model-selected file.
+            guard let filename = command.filename else {
+                guard command.action == action, action == .move || action == .copy,
+                      instruction.range(of: #"\b(?:delete|trash|send|rename|remove|replace|exclua|apague|envie|renomeie|substitua|lixo|lixeira)\b"#, options: options) == nil
+                else { throw NaturalTransferError.unsupportedRequest }
+                return command
+            }
+            return try validatedTransfer(action: command.action, filename: filename,
                                          targetName: command.action == .trash ? nil : command.targetName,
                                          sourceName: command.sourceName, in: text)
         }
         // Never let a model that cannot bind a source silently drop one.
-        if body.replacingOccurrences(of: quoted, with: "ITEM", options: .regularExpression)
-            .range(of: #"\b(?:from|da\s+pasta|de)\s+"#, options: options) != nil {
+        let remaining = body.replacingOccurrences(of: quoted, with: "ITEM", options: .regularExpression)
+        let withoutLead = remaining.replacingOccurrences(of: #"^na pasta [^,]+,\s+"#, with: "", options: options)
+        if withoutLead.range(of: #",|\b(?:and|e)\b|\b(?:from|da\s+pasta|de)\s+"#, options: options) != nil {
             throw NaturalTransferError.unsupportedRequest
         }
         return nil

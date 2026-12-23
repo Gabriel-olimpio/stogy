@@ -107,6 +107,10 @@ struct TransferPreviewView: View {
 }
 
 extension FileCommand.Action {
+    func batchTitle(_ count: Int) -> String {
+        self == .move ? "Mover \(count) arquivos" : "Copiar \(count) arquivos"
+    }
+
     var confirmationTitle: String {
         switch self {
         case .move: "Mover 1 arquivo"
@@ -131,6 +135,52 @@ extension FileCommand.Action {
         case .copy: "1 arquivo copiado"
         case .rename: "1 arquivo renomeado"
         case .trash: "1 arquivo enviado ao Lixo"
+        }
+    }
+}
+
+struct BatchTransferView: View {
+    let plans: [FolderPicker.ReviewedTransfer]
+    var failures: [URL: String]? = nil
+
+    var body: some View {
+        if let first = plans.first, let destination = first.paths.destination {
+            let source = first.paths.source.deletingLastPathComponent().path
+            let target = destination.deletingLastPathComponent().path
+            let failed = failures?.count ?? 0
+            let completed = plans.count - failed
+            let result = first.action == .move ? "arquivos movidos" : "arquivos copiados"
+            let total = failed == 0 ? "\(completed)" : "\(completed) de \(plans.count)"
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    LauncherGlyph(symbol: failures == nil ? first.action.launcherSymbol :
+                                    (failed == 0 ? "checkmark" : "exclamationmark.triangle"),
+                                  tone: failures == nil ? .accent : (failed == 0 ? .success : .warning))
+                    Text(failures == nil ? first.action.batchTitle(plans.count) : "\(total) \(result)")
+                        .font(.system(size: 18, weight: .semibold))
+                        .accessibilityAddTraits(.isHeader)
+                }
+                Text("Origem · \(source)").help(source)
+                Text("Destino · \(target)").help(target)
+                ScrollView {
+                    LazyVStack(spacing: 5) {
+                        ForEach(plans.indices, id: \.self) { index in
+                            let paths = plans[index].paths
+                            let reason = failures?[paths.source]
+                            let detail = reason ?? (failures == nil ? nil : "Concluído")
+                            let fullPath = "\(paths.source.path) → \(paths.destination?.path ?? target)"
+                            LauncherRow(icon: failures == nil ? "doc" : (reason == nil ? "checkmark.circle" : "exclamationmark.triangle"),
+                                        title: paths.source.lastPathComponent, detail: detail, height: 40, wrapsText: true)
+                                .help(fullPath)
+                                .accessibilityValue(fullPath)
+                        }
+                    }
+                }
+            }
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
         }
     }
 }

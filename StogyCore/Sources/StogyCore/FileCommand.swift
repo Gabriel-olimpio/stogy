@@ -23,7 +23,8 @@ public struct FileCommand: Equatable, Sendable {
     }
 
     public let action: Action
-    public let filename: String
+    public let filenames: [String]
+    public var filename: String? { filenames.count == 1 ? filenames.first : nil }
     public let sourceName: String?
     public let targetName: String
 
@@ -64,17 +65,19 @@ public struct FileCommand: Equatable, Sendable {
     private static let sourcePT = #"(?:[ \t]+((?:da|na)[ \t]+pasta|de)[ \t]+(\#(operand)))?"#
     private static let sourceEN = #"(?:[ \t]+(from(?:[ \t]+the[ \t]+folder)?)[ \t]+(\#(operand)))?"#
 
-    private static func syntax(_ suffix: String) -> NSRegularExpression? {
-        try? NSRegularExpression(pattern: #"\A[a-z]+[ \t]+(\#(operand))"# + suffix + #"\z"#,
+    private static let listOperand = #"(?:“[^”]+”|"[^"]+"|[^"“”\t])*?"#
+
+    private static func syntax(_ suffix: String, list: Bool = false) -> NSRegularExpression? {
+        try? NSRegularExpression(pattern: #"\A[a-z]+[ \t]+(\#(list ? listOperand : operand))"# + suffix + #"\z"#,
                                  options: .caseInsensitive)
     }
 
     private static let portuguese = syntax(sourcePT + #"[ \t]+para[ \t]+(\#(operand))"#)
     private static let english = syntax(sourceEN + #"[ \t]+to[ \t]+(\#(operand))"#)
-    private static let transferPT = syntax(sourcePT + #"[ \t]+para(?:[ \t]+a[ \t]+pasta)?[ \t]+(\#(operand))"#)
-    private static let transferEN = syntax(sourceEN + #"[ \t]+to(?:[ \t]+the[ \t]+folder)?[ \t]+(\#(operand))"#)
-    private static let lixo = syntax(sourcePT + #"[ \t]+(?:ao|para[ \t]+o)[ \t]+lixo"#)
-    private static let trash = syntax(sourceEN + #"[ \t]+to[ \t]+(?:the[ \t]+)?trash"#)
+    private static let transferPT = syntax(sourcePT + #"[ \t]+para(?:[ \t]+a[ \t]+pasta)?[ \t]+(\#(operand))"#, list: true)
+    private static let transferEN = syntax(sourceEN + #"[ \t]+to(?:[ \t]+the[ \t]+folder)?[ \t]+(\#(operand))"#, list: true)
+    private static let lixo = syntax(sourcePT + #"[ \t]+(?:ao|para[ \t]+o)[ \t]+lixo"#, list: true)
+    private static let trash = syntax(sourceEN + #"[ \t]+to[ \t]+(?:the[ \t]+)?trash"#, list: true)
     private static let delete = syntax(sourceEN)
     private static let excluir = syntax(sourcePT)
 
@@ -102,12 +105,21 @@ public struct FileCommand: Equatable, Sendable {
         }
         guard let result else { throw ParseError.invalidSyntax }
 
-        func capturedName(_ index: Int) throws -> String {
+        func nameAt(_ index: Int) throws -> Substring {
             guard let range = Range(result.range(at: index), in: command) else { throw ParseError.invalidSyntax }
-            let name = command[range]
+            return command[range]
+        }
+
+        func parseName(_ name: Substring, index: Int) throws -> String {
+            guard !name.isEmpty else { throw ParseError.invalidSyntax }
             if name.first == "\"" || name.first == "“" {
+                let closing: Character = name.first == "\"" ? "\"" : "”"
+                guard name.last == closing, !name.dropFirst().dropLast().contains(closing) else {
+                    throw ParseError.invalidSyntax
+                }
                 return String(name.dropFirst().dropLast())
             }
+            guard !name.contains(where: { "\"“”,".contains($0) }) else { throw ParseError.invalidSyntax }
 
             guard Self.isName(name) else { throw ParseError.invalidName }
             let words = name.lowercased().split(separator: " ")
@@ -115,6 +127,7 @@ public struct FileCommand: Equatable, Sendable {
                   !(english && words.contains("from")) else {
                 throw ParseError.invalidSyntax
             }
+            if index == 1, Self.action(in: String(name)) != nil { throw ParseError.invalidSyntax }
             if index == 1, !english, words.last == "de" { throw ParseError.invalidSyntax }
             if index == 3, words.contains("de") && !english && result.range(at: 2).length == 2 {
                 throw ParseError.invalidSyntax
@@ -139,31 +152,53 @@ public struct FileCommand: Equatable, Sendable {
             }
             return String(name)
         }
-        var file = try capturedName(1)
+        // Split only the file operand. Quoted separators and folder names remain literal.
+        let list = try nameAt(1)
+        let conjunction = english ? "and" : "e"
+        let separator = try NSRegularExpression(
+            pattern: #""[^"]+"|“[^”]+”|( *, *(?:\#(conjunction) +)?| +\#(conjunction) +)"#,
+            options: .caseInsensitive
+        )
+        var names: [String] = []
+        var start = list.startIndex
+        for match in separator.matches(in: command, range: NSRange(list.startIndex..<list.endIndex, in: command)) {
+            guard let range = Range(match.range(at: 1), in: command) else { continue }
+            guard action == .move || action == .copy else { throw ParseError.invalidSyntax }
+            names.append(try parseName(command[start..<range.lowerBound], index: 1))
+            start = range.upperBound
+        }
+        var file = try parseName(command[start..<list.endIndex], index: 1)
         var source: String?
         if let connector = Range(result.range(at: 2), in: command),
            let first = Range(result.range(at: 1), in: command),
            let last = Range(result.range(at: 3), in: command) {
             // Preserve existing unquoted filenames such as “Relatório de Março.pdf”.
             let bare = !["\"", "“"].contains(command[first].prefix(1)) && !["\"", "“"].contains(command[last].prefix(1))
-            if command[connector].lowercased() == "de", bare, !file.contains("."),
+            if names.isEmpty, command[connector].lowercased() == "de", bare, !file.contains("."),
                command[last].range(of: #"\.[\p{L}\d]+$"#, options: .regularExpression) != nil {
-                _ = try capturedName(3)
+                _ = try parseName(nameAt(3), index: 3)
                 file = String(command[first.lowerBound..<last.upperBound])
             } else {
-                source = try capturedName(3)
+                source = try parseName(nameAt(3), index: 3)
             }
         }
-        let target = action == .trash ? "Lixo" : try capturedName(4)
-        try self.init(action: action, filename: file, targetName: target, sourceName: source)
+        let target = action == .trash ? "Lixo" : try parseName(nameAt(4), index: 4)
+        names.append(file)
+        try self.init(action: action, filenames: names, targetName: target, sourceName: source)
     }
 
     public init(action: Action, filename: String, targetName: String, sourceName: String? = nil) throws {
+        try self.init(action: action, filenames: [filename], targetName: targetName, sourceName: sourceName)
+    }
+
+    public init(action: Action, filenames: [String], targetName: String, sourceName: String? = nil) throws {
+        guard !filenames.isEmpty, filenames.count == 1 || action == .move || action == .copy,
+              Set(filenames).count == filenames.count else { throw ParseError.invalidSyntax }
         if let sourceName, !Self.isName(sourceName[...]) { throw ParseError.invalidName }
-        guard Self.isName(filename[...]), Self.isName(targetName[...]),
+        guard filenames.allSatisfy({ Self.isName($0[...]) }), Self.isName(targetName[...]),
               action != .trash || targetName == "Lixo" else { throw ParseError.invalidName }
         self.action = action
-        self.filename = filename
+        self.filenames = filenames
         self.sourceName = sourceName
         self.targetName = targetName
     }

@@ -31,6 +31,20 @@ final class FolderPicker: ObservableObject {
             }
         }
 
+        func revalidateTransfer(source: URL, bases: [FolderBase]) throws {
+            switch self {
+            case .move(let plan, let id):
+                try withDestinationScope(in: bases, id: id) {
+                    try plan.revalidate(withinSource: source, withinDestination: $0)
+                }
+            case .copy(let plan, let id):
+                try withDestinationScope(in: bases, id: id) {
+                    try plan.revalidate(withinSource: source, withinDestination: $0)
+                }
+            case .rename, .trash: throw FileCommand.ParseError.invalidSyntax
+            }
+        }
+
         func execute(
             using bases: [FolderBase], sendToTrash: (TrashPlan, Bool) throws -> TrashResult
         ) throws -> (destination: URL?, undoReceipt: HistoryUndoReceipt?) {
@@ -70,9 +84,9 @@ final class FolderPicker: ObservableObject {
 
     private enum CommandResolution: Sendable {
         case origins([DestinationFolder], unavailable: Set<UUID>)
-        case sources([Download])
+        case sources([Download], selected: [Download])
         case review(ReviewedTransfer, sourceID: UUID?)
-        case destinations(Download, [DestinationFolder], unavailable: Set<UUID>)
+        case destinations([Download], [DestinationFolder], unavailable: Set<UUID>)
     }
 
     enum TransferReview {
@@ -81,11 +95,15 @@ final class FolderPicker: ObservableObject {
         case resolvingCommand(FileCommand.Action)
         case choosingOrigin(FileCommand)
         case missingOrigin(String)
-        case choosingSource(command: FileCommand, files: [Download])
-        case choosingDestination(name: String, source: Download, action: FileCommand.Action)
+        case choosingSource(command: FileCommand, files: [Download], selected: [Download])
+        case choosingDestination(name: String, sources: [Download], action: FileCommand.Action)
         case missingDestination(String)
         case preparing
         case ready(ReviewedTransfer, sourceID: UUID?)
+        case batchReady([ReviewedTransfer], sourceID: UUID?)
+        case checkingBatch
+        case batchProgress(FileCommand.Action, processed: Int, total: Int)
+        case batchCompleted([ReviewedTransfer], failures: [URL: String])
         case executing(FileCommand.Action)
         case completed(URL?, FileCommand.Action)
         case failed(String)
@@ -105,6 +123,13 @@ final class FolderPicker: ObservableObject {
     @Published private(set) var transferReview: TransferReview?
     @Published private(set) var commandText: String?
 
+    var hasResult: Bool {
+        switch transferReview {
+        case .completed, .batchCompleted: true
+        default: false
+        }
+    }
+
     var needsWriteAccess: Bool { bases.contains { !$0.allowsWriting } }
 
     var isChoosingCandidate: Bool {
@@ -116,7 +141,7 @@ final class FolderPicker: ObservableObject {
 
     func reviewMove(_ download: Download) {
         guard screen == .destinations, transferReview == nil, !loading, !moving, let folder = chosen else { return }
-        prepareReview(download, in: folder, action: .move)
+        prepareReview([download], in: folder, action: .move)
     }
 
     func interpretCommand(_ text: String) {
@@ -146,7 +171,7 @@ final class FolderPicker: ObservableObject {
             transferReview = .failed("Use o nome do arquivo e da pasta, sem caminhos.")
         } catch {
             let example = FileCommand.example(for: text) ?? FileCommand.Action.move.example
-            transferReview = .failed("Informe um arquivo por vez. Use aspas em nomes com “de”, “para”, “from” ou “to”.\n\(example)")
+            transferReview = .failed("Para mover ou copiar, separe os arquivos com vírgulas, “e” ou “and”. Use aspas em nomes com esses separadores.\n\(example)")
         }
     }
 
@@ -185,7 +210,7 @@ final class FolderPicker: ObservableObject {
     }
 
     private func resolve(
-        _ command: FileCommand, selectedFolder: DestinationFolder? = nil, selectedFile: Download? = nil
+        _ command: FileCommand, selectedFolder: DestinationFolder? = nil, selectedFiles: [Download] = []
     ) {
         highlighted = nil
         transferReview = .resolvingCommand(command.action)
@@ -193,29 +218,35 @@ final class FolderPicker: ObservableObject {
         let work = Task.detached(priority: .userInitiated) { [downloadsAccess] () throws -> CommandResolution in
             var inventory: DestinationInventory?
             var folder = selectedFolder
-            if let name = command.sourceName, folder == nil, selectedFile == nil {
+            if let name = command.sourceName, folder == nil, selectedFiles.isEmpty {
                 let index = try DestinationInventory.load(bases: bases, includeSubfolders: true)
                 inventory = index
                 let options = index.matching(name, downloads: downloadsAccess)
                 guard options.count == 1 else { return .origins(options, unavailable: index.unavailable) }
                 folder = options[0]
             }
-            let id = selectedFile?.sourceBaseID ?? folder?.baseID
-            let directory = selectedFile?.url.deletingLastPathComponent() ?? folder?.url
+            let id = selectedFiles.first?.sourceBaseID ?? folder?.baseID
+            let directory = selectedFiles.first?.url.deletingLastPathComponent() ?? folder?.url
             let sourceRoot = try Self.openSource(id, directory: directory, bases: bases, downloads: downloadsAccess)
             defer { sourceRoot.stopAccessingSecurityScopedResource() }
-            let file: Download
-            if let selectedFile {
-                file = selectedFile
-            } else {
+            var selection = selectedFiles
+            if selection.count < command.filenames.count {
                 let location = directory ?? sourceRoot
                 let files = try Download.list(in: location, sourceBaseID: id)
-                switch matchSourceFile(command.filename, in: files, by: \.name) {
-                case .missing: throw CommandLookupError.missingFile(location.lastPathComponent)
-                case .choices(let files): return .sources(files)
-                case .unique(let match): file = match
+                for name in command.filenames.dropFirst(selection.count) {
+                    try Task.checkCancellation()
+                    switch matchSourceFile(name, in: files, by: \.name) {
+                    case .missing: throw CommandLookupError.missingFile(name, location.lastPathComponent)
+                    case .choices(let files): return .sources(files, selected: selection)
+                    case .unique(let match): selection.append(match)
+                    }
                 }
             }
+            var paths = Set<String>()
+            for file in selection where !paths.insert(file.url.path).inserted {
+                throw CommandLookupError.duplicate(file.name)
+            }
+            guard let file = selection.first else { throw MoveError.invalidSource }
             try Task.checkCancellation()
             switch command.action {
             case .rename:
@@ -228,7 +259,7 @@ final class FolderPicker: ObservableObject {
             }
             let index = try inventory ?? DestinationInventory.load(bases: bases, includeSubfolders: true)
             let destinations = index.matching(command.targetName, downloads: downloadsAccess)
-            return .destinations(file, destinations, unavailable: index.unavailable)
+            return .destinations(selection, destinations, unavailable: index.unavailable)
         }
         reviewTask = Task {
             let result = await withTaskCancellationHandler { await work.result } onCancel: { work.cancel() }
@@ -242,19 +273,19 @@ final class FolderPicker: ObservableObject {
                 } else {
                     transferReview = .choosingOrigin(command)
                 }
-            case .success(.sources(let files)):
-                transferReview = .choosingSource(command: command, files: files)
+            case .success(.sources(let files, let selected)):
+                transferReview = .choosingSource(command: command, files: files, selected: selected)
             case .success(.review(let plan, let sourceID)):
                 transferReview = .ready(plan, sourceID: sourceID)
-            case .success(.destinations(let file, let destinations, let unavailable)):
+            case .success(.destinations(let files, let destinations, let unavailable)):
                 self.unavailable = unavailable
                 if destinations.isEmpty {
                     transferReview = .missingDestination(command.targetName)
                 } else if destinations.count == 1, let folder = destinations.first {
-                    prepareReview(file, in: folder, action: command.action)
+                    prepareReview(files, in: folder, action: command.action)
                 } else {
                     matches = destinations
-                    transferReview = .choosingDestination(name: command.targetName, source: file, action: command.action)
+                    transferReview = .choosingDestination(name: command.targetName, sources: files, action: command.action)
                 }
             case .failure(let error):
                 transferReview = .failed(Self.transferMessage(for: error, action: command.action,
@@ -269,9 +300,9 @@ final class FolderPicker: ObservableObject {
         case .choosingOrigin(let command):
             guard let folder = matches.first(where: { $0.id == highlighted }) else { return }
             resolve(command, selectedFolder: folder)
-        case .choosingSource(let command, let files):
+        case .choosingSource(let command, let files, let selected):
             guard let file = files.first(where: { $0.url.path == highlighted }) else { return }
-            resolve(command, selectedFile: file)
+            resolve(command, selectedFiles: selected + [file])
         case .choosingDestination(_, let source, let action):
             guard let folder = matches.first(where: { $0.id == highlighted }) else { return }
             prepareReview(source, in: folder, action: action)
@@ -280,15 +311,22 @@ final class FolderPicker: ObservableObject {
     }
 
     private enum CommandLookupError: Error {
-        case missingFile(String)
+        case missingFile(String, String)
+        case duplicate(String)
         case sourceUnavailable
         case sameFolder
         case destinationNeedsWriteAccess
     }
 
+    private struct ItemFailure: Error {
+        let name: String
+        let cause: any Error
+    }
+
     private func prepareReview(
-        _ download: Download, in folder: DestinationFolder, action: FileCommand.Action
+        _ downloads: [Download], in folder: DestinationFolder, action: FileCommand.Action
     ) {
+        guard let download = downloads.first else { return }
         chosen = folder
         let bases = self.bases + [downloadsAccess.commandBase]
         guard let base = bases.first(where: { $0.id == folder.baseID }), base.allowsWriting else {
@@ -304,24 +342,34 @@ final class FolderPicker: ObservableObject {
             defer { sourceRoot.stopAccessingSecurityScopedResource() }
             let destinationRoot = try base.openScope()
             defer { destinationRoot.stopAccessingSecurityScopedResource() }
-            switch action {
-            case .move:
-                let plan = try prepareMove(from: download.url, into: folder.url, withinSource: sourceRoot,
-                                           withinDestination: destinationRoot)
-                return ReviewedTransfer.move(plan, baseID: base.id)
-            case .copy:
-                let plan = try prepareCopy(from: download.url, into: folder.url, withinSource: sourceRoot,
-                                           withinDestination: destinationRoot)
-                return ReviewedTransfer.copy(plan, baseID: base.id)
-            case .rename, .trash:
-                throw FileCommand.ParseError.invalidSyntax
+            return try downloads.map { item -> ReviewedTransfer in
+                try Task.checkCancellation()
+                do {
+                    switch action {
+                    case .move:
+                        let plan = try prepareMove(from: item.url, into: folder.url, withinSource: sourceRoot,
+                                                   withinDestination: destinationRoot)
+                        return .move(plan, baseID: base.id)
+                    case .copy:
+                        let plan = try prepareCopy(from: item.url, into: folder.url, withinSource: sourceRoot,
+                                                   withinDestination: destinationRoot)
+                        return .copy(plan, baseID: base.id)
+                    case .rename, .trash:
+                        throw FileCommand.ParseError.invalidSyntax
+                    }
+                } catch {
+                    throw ItemFailure(name: item.name, cause: error)
+                }
             }
         }
         reviewTask = Task {
             let result = await withTaskCancellationHandler { await work.result } onCancel: { work.cancel() }
             guard !Task.isCancelled else { return }
             switch result {
-            case .success(let plan): transferReview = .ready(plan, sourceID: download.sourceBaseID)
+            case .success(let plans):
+                transferReview = plans.count == 1
+                    ? .ready(plans[0], sourceID: download.sourceBaseID)
+                    : .batchReady(plans, sourceID: download.sourceBaseID)
             case .failure(let error):
                 transferReview = .failed(Self.transferMessage(for: error, action: action, fallback: "Não foi possível preparar a prévia."))
             }
@@ -329,27 +377,65 @@ final class FolderPicker: ObservableObject {
     }
 
     func confirmReview(destructive: Bool = false) {
-        guard screen == .destinations, !loading, !moving, case .ready(let plan, let sourceID) = transferReview,
-              (plan.action == .trash) == destructive else { return }
-
-        transferReview = .executing(plan.action)
+        guard screen == .destinations, !loading, !moving else { return }
+        let plans: [ReviewedTransfer]
+        let sourceID: UUID?
+        switch transferReview {
+        case .ready(let plan, let id) where (plan.action == .trash) == destructive:
+            plans = [plan]
+            sourceID = id
+        case .batchReady(let batch, let id) where !destructive:
+            plans = batch
+            sourceID = id
+        default: return
+        }
+        guard let first = plans.first else { return }
+        moving = true
+        transferReview = plans.count > 1 ? .checkingBatch : .executing(first.action)
         let bases = self.bases + [downloadsAccess.commandBase]
+        let parent = first.paths.source.deletingLastPathComponent()
         let sendToTrash = self.sendToTrash
-        runFileOperation({ [downloadsAccess] in
-            let root = try Self.openSource(sourceID, directory: plan.paths.source.deletingLastPathComponent(),
-                                           bases: bases, downloads: downloadsAccess)
-            defer { root.stopAccessingSecurityScopedResource() }
-            return try plan.execute(using: bases, sendToTrash: sendToTrash)
-        }) { result in
-            switch result {
-            case .success(let completed):
-                self.history?.record(action: plan.action, source: plan.paths.source,
-                                     destination: completed.destination, undoReceipt: completed.undoReceipt,
-                                     sourceBaseID: sourceID)
-                self.transferReview = .completed(completed.destination, plan.action)
-            case .failure(let error):
-                self.transferReview = .failed(Self.transferMessage(for: error, action: plan.action, fallback: "Não foi possível concluir a operação."))
+        Task {
+            defer { moving = false }
+            if plans.count > 1 {
+                // Fail the entire review before the first mutation, then check again per file.
+                do {
+                    try await Task.detached(priority: .userInitiated) { [downloadsAccess] in
+                        let root = try Self.openSource(sourceID, directory: parent, bases: bases, downloads: downloadsAccess)
+                        defer { root.stopAccessingSecurityScopedResource() }
+                        for plan in plans {
+                            do { try plan.revalidateTransfer(source: root, bases: bases) }
+                            catch { throw ItemFailure(name: plan.paths.source.lastPathComponent, cause: error) }
+                        }
+                    }.value
+                } catch {
+                    let reason = Self.transferMessage(for: error, action: first.action, fallback: "Revise a seleção.")
+                    transferReview = .failed("Nenhum arquivo transferido. \(reason)")
+                    return
+                }
             }
+            var failures: [URL: String] = [:]
+            for (index, plan) in plans.enumerated() {
+                if plans.count > 1 {
+                    transferReview = .batchProgress(plan.action, processed: index, total: plans.count)
+                }
+                do {
+                    let completed = try await Task.detached(priority: .userInitiated) { [downloadsAccess] in
+                        let root = try Self.openSource(sourceID, directory: parent, bases: bases, downloads: downloadsAccess)
+                        defer { root.stopAccessingSecurityScopedResource() }
+                        return try plan.execute(using: bases, sendToTrash: sendToTrash)
+                    }.value
+                    history?.record(action: plan.action, source: plan.paths.source,
+                                    destination: completed.destination, undoReceipt: completed.undoReceipt,
+                                    sourceBaseID: sourceID)
+                    if plans.count == 1 { transferReview = .completed(completed.destination, plan.action) }
+                } catch {
+                    let message = Self.transferMessage(for: error, action: plan.action, fallback: "Não foi possível concluir a operação.")
+                    if plans.count == 1 { transferReview = .failed(message) }
+                    failures[plan.paths.source] = message
+                }
+            }
+            if plans.count > 1 { transferReview = .batchCompleted(plans, failures: failures) }
         }
     }
 
@@ -365,8 +451,12 @@ final class FolderPicker: ObservableObject {
         switch error {
         case let failure as DownloadsAccess.Failure:
             failure.localizedDescription
-        case CommandLookupError.missingFile(let name):
-            "Arquivo não encontrado em \(name). A busca considera apenas os arquivos diretos dessa pasta."
+        case CommandLookupError.missingFile(let file, let name):
+            "Arquivo não encontrado em \(name): “\(file)”. Confira os arquivos diretamente nessa pasta."
+        case CommandLookupError.duplicate(let name):
+            "“\(name)” foi selecionado mais de uma vez. Revise os nomes e tente novamente."
+        case let failure as ItemFailure:
+            "“\(failure.name)” — " + transferMessage(for: failure.cause, action: action, fallback: fallback)
         case CommandLookupError.sourceUnavailable:
             "Reautorize a pasta de origem em Configurar pastas e revise a operação novamente."
         case CommandLookupError.sameFolder:
@@ -638,7 +728,7 @@ final class FolderPicker: ObservableObject {
     }
 
     func moveSelection(by step: Int) {
-        if case .choosingSource(_, let files) = transferReview {
+        if case .choosingSource(_, let files, _) = transferReview {
             moveSelection(by: step, in: files, path: \.url.path)
         } else {
             moveSelection(by: step, in: matches, path: \.id)

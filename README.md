@@ -7,7 +7,7 @@ Stogy é um organizador de arquivos para macOS que fica na barra de menus. Abra 
 ## O que já funciona
 
 - **Busca por nome** nas pastas autorizadas e suas subpastas, com caminho completo para distinguir arquivos homônimos e opção de mostrar o resultado no Finder.
-- **Mover, copiar, renomear e enviar ao Lixo** um arquivo por vez. Na versão em desenvolvimento, você também pode indicar uma origem autorizada além de Downloads. As operações mostram uma prévia, revalidam o arquivo e preservam destinos ocupados.
+- **Mover, copiar, renomear e enviar ao Lixo** um arquivo. Na versão em desenvolvimento, você também pode mover ou copiar uma lista de arquivos entre pastas autorizadas. As operações mostram uma prévia, revalidam o arquivo e preservam destinos ocupados.
 - **Comandos escritos e ditado do macOS.** Pedidos em linguagem natural usam o Foundation Models da Apple quando disponível.
 - **Histórico local** das operações concluídas, com desfazer quando o registro e o estado dos arquivos permitem revalidar a ação.
 
@@ -79,11 +79,25 @@ Na versão em desenvolvimento, escreva em português ou inglês. Use o nome comp
 | `renomeie p2.jpeg para Prova final.jpeg` | `rename p2.jpeg to Prova final.jpeg` |
 | `envie Rascunho antigo.txt ao Lixo` | `send Rascunho antigo.txt to Trash` |
 
-Downloads também pode ser destino, como em `copy p2 from Projetos to Downloads`. Use aspas nos nomes que contêm `de`, `para`, `from` ou `to` e para indicar uma pasta com ponto no nome, como em `mova p2 de "Turma 1.2" para Aulas`. O Stogy trabalha com um arquivo por vez. `delete`, `trash`, `exclua` e `apague` também levam à prévia do Lixo. Em `move p2 to Trash`, o destino é o Lixo do sistema. Use `move p2 to "Trash"` para uma pasta autorizada com esse nome.
+Downloads também pode ser destino, como em `copy p2 from Projetos to Downloads`. Use aspas nos nomes que contêm `de`, `para`, `from` ou `to` e para indicar uma pasta com ponto no nome, como em `mova p2 de "Turma 1.2" para Aulas`. Renomear e enviar ao Lixo continuam limitados a um arquivo por comando. `delete`, `trash`, `exclua` e `apague` também levam à prévia do Lixo. Em `move p2 to Trash`, o destino é o Lixo do sistema. Use `move p2 to "Trash"` para uma pasta autorizada com esse nome.
 
 Pressione **Enter** para revisar o comando. O Stogy procura primeiro o nome completo e depois o nome sem a última extensão (`aula.v2` em `aula.v2.pdf`). Se houver empate ou apenas correspondências parciais, escolha com **↑/↓** e pressione **Enter**. Por exemplo, `p2` pode sugerir `p2_25.jpeg` e `p2_2027.jpeg`. Até uma sugestão parcial única exige escolha. Se houver pastas homônimas, escolha pelo caminho.
 
 Confira a prévia. Mover e copiar preservam o nome real. Ao renomear, escreva o novo nome inteiro, incluindo a extensão desejada. Use o botão da ação para confirmar. **⌘Enter** também confirma mover, copiar ou renomear. O envio ao Lixo exige o botão **Enviar 1 arquivo ao Lixo**. **Esc** volta à edição.
+
+### Mover ou copiar uma lista de arquivos
+
+Na versão em desenvolvimento, escreva os arquivos na ordem desejada, seguidos da origem e do destino comuns. Use vírgulas, `e` em português ou `and` em inglês. Coloque entre aspas os nomes que contêm esses separadores.
+
+- `mova prova.pdf e resumo.txt de Faculdade para Compiladores`
+- `copie "Arte e Cultura.pdf", notas.txt e mapa.png de Estudos para Projetos`
+- `copy "A, B and C.pdf" and notes.txt from Estudos to Projetos`
+
+**Enter** abre a revisão. **⌥Enter** também aceita essas listas pelas regras locais. Quando um nome é ambíguo ou parcial, use as setas e **Enter** para escolher o arquivo indicado. A prévia mostra a quantidade, as pastas e a lista rolável com os nomes finais. **Esc** volta à edição. Confirme pelo botão com a quantidade ou com **⌘Enter**.
+
+O Stogy bloqueia a lista se faltar um arquivo, se duas referências selecionarem o mesmo caminho ou se houver conflito antes da execução. Ao confirmar, todos os itens são revalidados antes de começar. Depois o Stogy processa cada arquivo na ordem da prévia, verificando-o novamente. Um conflito surgido durante a execução preserva o destino ocupado e permite que os demais itens prossigam. Confira os resultados por arquivo. No histórico, cada sucesso tem seu próprio registro e pode ser desfeito separadamente quando houver dados para revalidar.
+
+O comando considera apenas os arquivos indicados diretamente na pasta de origem. Sem origem explícita, usa Downloads. Pedidos por quantidade, tipo ou data ficam para outras etapas.
 
 ### Ditar ou escrever em linguagem natural
 
