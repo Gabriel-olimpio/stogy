@@ -109,7 +109,30 @@ struct TransferPreviewView: View {
 extension FileCommand.Action {
     func batchTitle(_ count: Int) -> String {
         if count == 1 { return confirmationTitle }
-        return self == .move ? "Mover \(count) arquivos" : "Copiar \(count) arquivos"
+        switch self {
+        case .move: return "Mover \(count) arquivos"
+        case .copy: return "Copiar \(count) arquivos"
+        case .rename: return "Renomear \(count) arquivos"
+        case .trash: return "Enviar \(count) arquivos ao Lixo"
+        }
+    }
+
+    var batchProgressTitle: String {
+        switch self {
+        case .move: "Movendo arquivos…"
+        case .copy: "Copiando arquivos…"
+        case .rename: "Renomeando arquivos…"
+        case .trash: "Enviando arquivos ao Lixo…"
+        }
+    }
+
+    var batchResult: String {
+        switch self {
+        case .move: "arquivos movidos"
+        case .copy: "arquivos copiados"
+        case .rename: "arquivos renomeados"
+        case .trash: "arquivos enviados ao Lixo"
+        }
     }
 
     var confirmationTitle: String {
@@ -158,7 +181,7 @@ struct BatchTransferView: View {
             let target = destination.deletingLastPathComponent().path
             let failed = failures?.count ?? 0
             let completed = plans.count - failed
-            let result = first.action == .move ? "arquivos movidos" : "arquivos copiados"
+            let result = first.action.batchResult
             let total = failed == 0 ? "\(completed)" : "\(completed) de \(plans.count)"
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
@@ -183,17 +206,30 @@ struct BatchTransferView: View {
                         .lineLimit(nil)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Text("Origem · \(source)").help(source)
-                Text("Destino · \(target)").help(target)
+                if first.action == .rename {
+                    Text("Pasta · \(source)").help(source)
+                    if failures == nil {
+                        let order = if case .named = selection { "Ordem do pedido" } else { "Mais recentes primeiro" }
+                        Text("\(order) · Extensões preservadas")
+                            .font(.callout)
+                    }
+                } else {
+                    Text("Origem · \(source)").help(source)
+                    Text("Destino · \(target)").help(target)
+                }
                 ScrollView {
                     LazyVStack(spacing: 5) {
                         ForEach(plans.indices, id: \.self) { index in
                             let paths = plans[index].paths
+                            let oldName = paths.source.lastPathComponent
+                            let title = if first.action == .rename, let destination = paths.destination {
+                                "\(oldName) → \(destination.lastPathComponent)"
+                            } else { oldName }
                             let reason = failures?[paths.source]
                             let detail = reason ?? (failures == nil ? recencyDetail(index) : "Concluído")
                             let fullPath = "\(paths.source.path) → \(paths.destination?.path ?? target)"
                             LauncherRow(icon: failures == nil ? "doc" : (reason == nil ? "checkmark.circle" : "exclamationmark.triangle"),
-                                        title: paths.source.lastPathComponent, detail: detail, height: 40, wrapsText: true)
+                                        title: title, detail: detail, height: 40, wrapsText: true)
                                 .help(fullPath)
                                 .accessibilityValue(fullPath)
                         }

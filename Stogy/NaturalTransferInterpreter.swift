@@ -16,7 +16,7 @@ enum NaturalTransferError: LocalizedError {
         case .invalidCount:
             "Informe uma quantidade inteira maior que zero, como em “mova os últimos 4 arquivos para Receitas”."
         case .unsupportedRequest:
-            "Para mover ou copiar, indique os nomes ou peça um grupo, como “os últimos 3 arquivos” ou “todos os PDFs”. Renomeie ou envie ao Lixo um por vez."
+            "Para mover ou copiar, indique os nomes ou peça um grupo, como “os últimos 3 arquivos” ou “todos os PDFs”. Para renomear em lote, use um padrão como Aula-##. Envie ao Lixo um por vez."
         case .needsNames(.rename):
             "Informe parte do nome atual e o novo nome completo, com a extensão desejada."
         case .needsNames(.trash):
@@ -98,6 +98,7 @@ enum NaturalTransferInterpreter {
 
         // Remove sentence framing at the edges only, leaving quoted names untouched.
         var body = text.replacingOccurrences(of: #"(?:,\s*(?:por favor|please))?[.?!]?$"#, with: "", options: options)
+        if text.hasSuffix("...") { body = text } // Keep the ellipsis in numbered rename examples.
         let lead = #"^(?:por favor,?|please,?|(?:você\s+)?pode|quero|queria|preciso de|gostaria de|(?:can|could|would) you(?: please)?|de downloads,)\s+"#
         body = body.replacingOccurrences(of: lead, with: "", options: options)
         // Connector words inside quoted names are literal, even when the new name comes first.
@@ -174,8 +175,12 @@ enum NaturalTransferInterpreter {
             }
             // Only deterministic rules may form a list. Never reduce it to one model-selected file.
             guard let filename = command.filename else {
-                guard command.action == action, action == .move || action == .copy,
-                      instruction.range(of: #"\b(?:delete|trash|send|rename|remove|replace|exclua|apague|envie|renomeie|substitua|lixo|lixeira)\b"#, options: options) == nil
+                guard command.action == action, action == .move || action == .copy || command.renameRule != nil else {
+                    throw NaturalTransferError.unsupportedRequest
+                }
+                let checkedOperands = command.renameRule == nil ? instruction
+                    : operands.replacingOccurrences(of: quoted, with: "ITEM", options: .regularExpression)
+                guard checkedOperands.range(of: #"\b(?:delete|trash|send|rename|remove|replace|exclua|apague|envie|renomeie|substitua|lixo|lixeira)\b"#, options: options) == nil
                 else { throw NaturalTransferError.unsupportedRequest }
                 return command
             }
@@ -186,7 +191,7 @@ enum NaturalTransferInterpreter {
         // Never let a model that cannot bind a source silently drop one.
         let remaining = body.replacingOccurrences(of: quoted, with: "ITEM", options: .regularExpression)
         let withoutLead = remaining.replacingOccurrences(of: #"^na pasta [^,]+,\s+"#, with: "", options: options)
-        if requiresGroup || withoutLead.range(of: #",|\b(?:and|e)\b|\b(?:from|da\s+pasta|de)\s+"#, options: options) != nil {
+        if requiresGroup || remaining.contains("#") || withoutLead.range(of: #",|\b(?:and|e)\b|\b(?:from|da\s+pasta|de)\s+"#, options: options) != nil {
             throw NaturalTransferError.unsupportedRequest
         }
         return nil

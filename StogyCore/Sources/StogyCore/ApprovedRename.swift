@@ -1,10 +1,39 @@
 import Foundation
 
+/// A trailing run of # marks gives the minimum width, never a truncation limit.
+public struct NumberedRenameRule: Equatable, Sendable {
+    private let prefix: String
+    private let width: Int
+
+    init(_ pattern: String) throws {
+        guard let first = pattern.firstIndex(of: "#"),
+              pattern[first...].allSatisfy({ $0 == "#" }),
+              !pattern[..<first].trimmingCharacters(in: .whitespaces).isEmpty,
+              !pattern.hasPrefix("."), !pattern.contains(":"), !pattern.contains(",") else {
+            throw FileCommand.ParseError.invalidSyntax
+        }
+        prefix = String(pattern[..<first])
+        width = pattern[first...].count
+    }
+
+    public func name(for source: URL, at index: Int) -> String {
+        let number = String(index + 1)
+        let padding = String(repeating: "0", count: max(0, width - number.count))
+        let ext = source.pathExtension
+        return prefix + padding + number + (ext.isEmpty ? "" : "." + ext)
+    }
+}
+
 public struct RenamePlan: Sendable {
     fileprivate let transfer: FileTransferPlan
 
     public var source: URL { transfer.source }
     public var destination: URL { transfer.destination }
+
+    public func revalidate(within directory: URL) throws {
+        try transfer.requireSourceAuthorization(at: directory)
+        try transfer.withRevalidatedDirectories { _ in }
+    }
 }
 
 /// Prepares a name change within the source directory.

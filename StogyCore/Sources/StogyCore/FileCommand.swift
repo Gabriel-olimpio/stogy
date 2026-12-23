@@ -76,6 +76,7 @@ public struct FileCommand: Equatable, Sendable {
     public var filename: String? { filenames.count == 1 ? filenames.first : nil }
     public let sourceName: String?
     public let targetName: String
+    public let renameRule: NumberedRenameRule?
 
     @available(*, deprecated, renamed: "targetName")
     public var folderName: String { targetName }
@@ -121,8 +122,8 @@ public struct FileCommand: Equatable, Sendable {
                                  options: .caseInsensitive)
     }
 
-    private static let portuguese = syntax(sourcePT + #"[ \t]+para[ \t]+(\#(operand))"#)
-    private static let english = syntax(sourceEN + #"[ \t]+to[ \t]+(\#(operand))"#)
+    private static let portuguese = syntax(sourcePT + #"[ \t]+para[ \t]+(\#(operand))"#, list: true)
+    private static let english = syntax(sourceEN + #"[ \t]+to[ \t]+(\#(operand))"#, list: true)
     private static let transferPT = syntax(sourcePT + #"[ \t]+para(?:[ \t]+a[ \t]+pasta)?[ \t]+(\#(operand))"#, list: true)
     private static let transferEN = syntax(sourceEN + #"[ \t]+to(?:[ \t]+the[ \t]+folder)?[ \t]+(\#(operand))"#, list: true)
     private static let lixo = syntax(sourcePT + #"[ \t]+(?:ao|para[ \t]+o)[ \t]+lixo"#, list: true)
@@ -238,10 +239,23 @@ public struct FileCommand: Equatable, Sendable {
             }
             return String(name)
         }
+        func targetName(batch: Bool) throws -> String {
+            if action == .trash { return "Lixo" }
+            let target = try nameAt(4)
+            if batch && action == .rename {
+                // Accept the explicit sequence “Aula-01, Aula-02...” as shorthand for “Aula-##”.
+                let pattern = target.replacingOccurrences(
+                    of: #"\A([^,"“”#]+)01, *\1(?:02),? *(?:\.\.\.|…)\z"#, with: "$1##", options: .regularExpression
+                )
+                return try parseName(pattern[...], index: 4)
+            }
+            return try parseName(target, index: 4)
+        }
+
         // Split only the file operand. Quoted separators and folder names remain literal.
         let list = try nameAt(1)
         if let group = try Self.groupSelection(list, english: english) {
-            guard action == .move || action == .copy else { throw ParseError.invalidSyntax }
+            guard action != .trash else { throw ParseError.invalidSyntax }
             let source = result.range(at: 3).location == NSNotFound ? nil : try parseName(nameAt(3), index: 3)
             if case .recent = group, let source,
                list.range(of: #"\b(?:downloads?|baixados?|downloaded)\b"#,
@@ -249,7 +263,7 @@ public struct FileCommand: Equatable, Sendable {
                source.caseInsensitiveCompare("Downloads") != .orderedSame {
                 throw ParseError.invalidSyntax
             }
-            let target = try parseName(nameAt(4), index: 4)
+            let target = try targetName(batch: true)
             if group == .allDirectFiles || group.typeFilter != nil {
                 // Reject scope modifiers instead of treating them as part of an unquoted folder name.
                 let modifiers = #"\b(?:subpastas?|subfolders?|subdirectories|recursiv\p{L}*|incluindo|including|exceto|except|menos|without|sem|lixo|lixeira|trash)\b"#
@@ -273,7 +287,7 @@ public struct FileCommand: Equatable, Sendable {
         var start = list.startIndex
         for match in separator.matches(in: command, range: NSRange(list.startIndex..<list.endIndex, in: command)) {
             guard let range = Range(match.range(at: 1), in: command) else { continue }
-            guard action == .move || action == .copy else { throw ParseError.invalidSyntax }
+            guard action != .trash else { throw ParseError.invalidSyntax }
             names.append(try parseName(command[start..<range.lowerBound], index: 1))
             start = range.upperBound
         }
@@ -292,7 +306,7 @@ public struct FileCommand: Equatable, Sendable {
                 source = try parseName(nameAt(3), index: 3)
             }
         }
-        let target = action == .trash ? "Lixo" : try parseName(nameAt(4), index: 4)
+        let target = try targetName(batch: !names.isEmpty)
         names.append(file)
         try self.init(action: action, filenames: names, targetName: target, sourceName: source)
     }
@@ -306,10 +320,11 @@ public struct FileCommand: Equatable, Sendable {
     }
 
     public init(action: Action, selection: Selection, targetName: String, sourceName: String? = nil) throws {
+        let batch: Bool
         switch selection {
         case .named(let names):
-            guard !names.isEmpty, names.count == 1 || action == .move || action == .copy,
-                  Set(names).count == names.count else { throw ParseError.invalidSyntax }
+            guard !names.isEmpty, Set(names).count == names.count else { throw ParseError.invalidSyntax }
+            batch = names.count > 1
             guard names.allSatisfy({ Self.isName($0[...]) }) else { throw ParseError.invalidName }
         case .recent(let count):
             guard count > 0 else { throw ParseError.invalidCount }
@@ -320,11 +335,13 @@ public struct FileCommand: Equatable, Sendable {
                     throw ParseError.invalidSyntax
                 }
             }
-            guard action == .move || action == .copy else { throw ParseError.invalidSyntax }
+            batch = true
         }
+        guard !batch || action != .trash else { throw ParseError.invalidSyntax }
         if let sourceName, !Self.isName(sourceName[...]) { throw ParseError.invalidName }
         guard Self.isName(targetName[...]),
               action != .trash || targetName == "Lixo" else { throw ParseError.invalidName }
+        renameRule = batch && action == .rename ? try NumberedRenameRule(targetName) : nil
         self.action = action
         self.selection = selection
         self.sourceName = sourceName

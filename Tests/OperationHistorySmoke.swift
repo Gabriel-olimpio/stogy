@@ -322,6 +322,102 @@ struct OperationHistorySmoke {
         try await checkRecency(picker, history: history, origin: empty, destination: destination)
         try await checkAllDirectFiles(picker, history: history, parent: parent, destination: destination)
         try await checkFileType(picker, history: history, parent: parent)
+        try await checkBatchRename(picker, history: history, parent: parent, bookmarks: bookmarks, sourceID: sourceID)
+    }
+
+    @MainActor
+    static func checkBatchRename(
+        _ picker: FolderPicker, history: OperationHistory, parent: URL, bookmarks: FolderBookmarkStore, sourceID: UUID
+    ) async throws {
+        let files = FileManager.default
+        let origin = parent.appending(path: "Semestre")
+        try files.createDirectory(at: origin, withIntermediateDirectories: false)
+        let sources = ["B.final.PDF", "A.txt", "Notas"].map { origin.appending(path: $0) }
+        let targets = ["Aula-01.PDF", "Aula-02.txt", "Aula-03"].map { origin.appending(path: $0) }
+        for file in sources { try Data(file.lastPathComponent.utf8).write(to: file) }
+        let command = "renomeie B.final.PDF, A.txt e Notas de Semestre para Aula-##"
+        let outsider = Data("ocupado".utf8)
+        func entries() throws -> [OperationHistoryEntry] {
+            try history.open().mainContext.fetch(FetchDescriptor<OperationHistoryEntry>())
+                .filter { $0.sourcePath.hasPrefix(origin.path + "/") }
+        }
+        func preview() async {
+            picker.cancelReview()
+            picker.resolveCommand(command)
+            await wait(picker, command) { if case .batchReady = picker.transferReview { return true }; return false }
+            guard case .batchReady(let plans, let id, .named) = picker.transferReview else { fatalError("Sem lote") }
+            precondition(id == sourceID && plans.map { $0.paths.source.path } == sources.map(\.path))
+            precondition(plans.compactMap { $0.paths.destination?.path } == targets.map(\.path))
+        }
+        func blocked(_ label: String) async throws {
+            await wait(picker, label) { if case .failed = picker.transferReview { return true }; return false }
+            precondition(sources.allSatisfy { files.fileExists(atPath: $0.path) })
+            precondition(!files.fileExists(atPath: targets[0].path))
+            try check(entries().isEmpty)
+        }
+        picker.cancelReview()
+        try outsider.write(to: targets[1])
+        picker.resolveCommand(command)
+        try await blocked("nome ocupado antes da prévia")
+        try check(Data(contentsOf: targets[1]) == outsider)
+        try files.removeItem(at: targets[1])
+        await preview()
+        try outsider.write(to: targets[1])
+        picker.confirmReview()
+        try await blocked("nome ocupado após prévia")
+        try check(Data(contentsOf: targets[1]) == outsider)
+        try files.removeItem(at: targets[1])
+        await preview()
+        try Data("substituído".utf8).write(to: sources[2], options: .atomic)
+        picker.confirmReview()
+        try await blocked("última origem substituída")
+        await preview()
+        try bookmarks.remove(sourceID)
+        picker.confirmReview()
+        try await blocked("permissão revogada")
+        try bookmarks.save(parent, as: sourceID)
+
+        await preview()
+        let subscription = picker.$transferReview.sink { review in
+            if case .batchProgress(.rename, 1, _) = review {
+                do { try outsider.write(to: targets[1], options: .withoutOverwriting) }
+                catch { preconditionFailure("Falha ao injetar colisão: \(error)") }
+            }
+        }
+        picker.confirmReview()
+        picker.confirmReview()
+        await wait(picker, "renomeação parcial") { picker.hasResult }
+        subscription.cancel()
+        guard case .batchCompleted(_, let failures) = picker.transferReview else { fatalError("Sem resultado") }
+        precondition(failures.count == 1 && failures[sources[1]]?.contains("Já existe") == true)
+        try check(Data(contentsOf: targets[1]) == outsider && Data(contentsOf: sources[1]) == Data("A.txt".utf8))
+        let successes = try entries()
+        precondition(successes.count == 2 && successes.allSatisfy { $0.action == .rename && $0.canUndo })
+        precondition(Set(successes.map(\.sourcePath)) == [sources[0].path, sources[2].path])
+        for entry in successes {
+            let undo = try await history.prepareUndo(for: entry)
+            try await history.undo(undo, for: entry, approved: true)
+        }
+        try check(Data(contentsOf: sources[0]) == Data("B.final.PDF".utf8))
+        try check(Data(contentsOf: sources[2]) == Data("substituído".utf8))
+        print("OPS-02: renomeação, conflitos antes e após a prévia, troca, revogação, falha parcial 2/3 e desfazer OK.")
+
+        picker.cancelReview()
+        let image = origin.appending(path: "Foto.PNG")
+        let late = origin.appending(path: "Outra.jpg")
+        try Data("imagem".utf8).write(to: image)
+        picker.resolveCommand("rename all images from Semestre to Image-###")
+        await wait(picker, "um único arquivo elegível") { if case .batchReady = picker.transferReview { return true }; return false }
+        guard case .batchReady(let plans, _, .directFiles(.images)) = picker.transferReview else { fatalError("Sem filtro") }
+        precondition(plans.count == 1 && plans[0].paths.source.path == image.path)
+        let target = origin.appending(path: "Image-001.PNG")
+        precondition(plans[0].paths.destination?.path == target.path)
+        try Data("nova".utf8).write(to: late)
+        picker.confirmReview()
+        await wait(picker, "renomeação da imagem revisada") { picker.hasResult }
+        try check(Data(contentsOf: target) == Data("imagem".utf8) && Data(contentsOf: late) == Data("nova".utf8))
+        try check(entries().count == 3)
+        print("OPS-02: filtro com um único resultado mantém a regra e não inclui a imagem que chegou depois OK.")
     }
 
     @MainActor

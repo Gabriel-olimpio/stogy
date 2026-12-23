@@ -2,6 +2,8 @@
 
 ## Em desenvolvimento
 
+- **Renomeação em lote** por numeração explícita, como `renomeie todos os PDFs de Faculdade para Aula-##`. A prévia mostra cada nome antigo e novo na pasta de origem. A confirmação revalida o lote, preserva as extensões e bloqueia sobrescritas. O histórico permite desfazer cada sucesso individualmente.
+
 - **Seleção por tipo** para mover ou copiar arquivos por extensão ou categoria, como PDFs, imagens, vídeos e áudios. A prévia identifica o filtro e mostra apenas os arquivos correspondentes diretamente na origem.
 
 - **Todos os arquivos de uma pasta** para mover ou copiar em português e inglês. A prévia mostra apenas os arquivos visíveis diretamente na origem. Subpastas, links simbólicos e arquivos que chegarem depois da prévia ficam de fora.

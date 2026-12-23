@@ -41,7 +41,9 @@ final class FolderPicker: ObservableObject {
                 try withDestinationScope(in: bases, id: id) {
                     try plan.revalidate(withinSource: source, withinDestination: $0)
                 }
-            case .rename, .trash: throw FileCommand.ParseError.invalidSyntax
+            case .rename(let plan):
+                try plan.revalidate(within: source)
+            case .trash: throw FileCommand.ParseError.invalidSyntax
             }
         }
 
@@ -85,7 +87,7 @@ final class FolderPicker: ObservableObject {
     private enum CommandResolution: Sendable {
         case origins([DestinationFolder], unavailable: Set<UUID>)
         case sources([Download], selected: [Download])
-        case review(ReviewedTransfer, sourceID: UUID?)
+        case review([ReviewedTransfer], [Download])
         case destinations([Download], [DestinationFolder], unavailable: Set<UUID>)
     }
 
@@ -184,6 +186,11 @@ final class FolderPicker: ObservableObject {
             transferReview = .failed("Use o nome do arquivo e da pasta, sem caminhos.")
         } catch {
             let example = FileCommand.example(for: text) ?? FileCommand.Action.move.example
+            if FileCommand.action(in: text) == .rename {
+                let batch = example.hasPrefix("rename ") ? "rename all PDFs to Lesson-##" : "renomeie todos os PDFs para Aula-##"
+                transferReview = .failed("Use aspas nos nomes com separadores. Em lote, termine a regra com # para numerar e manter as extensões.\n\(batch)")
+                return
+            }
             transferReview = .failed("Use aspas nos nomes com separadores. Para mover ou copiar, tente “os últimos 2 arquivos”, “todos os arquivos” ou “todos os PDFs”.\n\(example)")
         }
     }
@@ -274,10 +281,20 @@ final class FolderPicker: ObservableObject {
             try Task.checkCancellation()
             switch command.action {
             case .rename:
-                let plan = try prepareRename(from: file.url, toName: command.targetName, within: sourceRoot)
-                return .review(.rename(plan), sourceID: id)
+                var destinations = Set<String>()
+                let plans = try selection.enumerated().map { index, item -> ReviewedTransfer in
+                    try Task.checkCancellation()
+                    let name = command.renameRule?.name(for: item.url, at: index) ?? command.targetName
+                    do {
+                        guard destinations.insert(name).inserted else { throw MoveError.destinationOccupied }
+                        return .rename(try prepareRename(from: item.url, toName: name, within: sourceRoot))
+                    } catch {
+                        throw ItemFailure(name: "\(item.name) → \(name)", cause: error)
+                    }
+                }
+                return .review(plans, selection)
             case .trash:
-                return .review(.trash(try prepareTrash(from: file.url, within: sourceRoot)), sourceID: id)
+                return .review([.trash(try prepareTrash(from: file.url, within: sourceRoot))], selection)
             case .move, .copy:
                 break
             }
@@ -299,8 +316,8 @@ final class FolderPicker: ObservableObject {
                 }
             case .success(.sources(let files, let selected)):
                 transferReview = .choosingSource(command: command, files: files, selected: selected)
-            case .success(.review(let plan, let sourceID)):
-                transferReview = .ready(plan, sourceID: sourceID)
+            case .success(.review(let plans, let downloads)):
+                showReview(plans, downloads: downloads, selection: command.selection)
             case .success(.destinations(let files, let destinations, let unavailable)):
                 self.unavailable = unavailable
                 if destinations.isEmpty {
@@ -393,24 +410,34 @@ final class FolderPicker: ObservableObject {
             guard !Task.isCancelled else { return }
             switch result {
             case .success(let plans):
-                let scope: BatchSelection
-                switch selection {
-                case .recent(let count):
-                    scope = .recent(RecentSelection(requested: count, files: downloads))
-                case .allDirectFiles, .fileType:
-                    scope = .directFiles(filter: selection?.typeFilter)
-                case .named, nil:
-                    guard plans.count > 1 else {
-                        transferReview = .ready(plans[0], sourceID: download.sourceBaseID)
-                        return
-                    }
-                    scope = .named
-                }
-                transferReview = .batchReady(plans, sourceID: download.sourceBaseID, selection: scope)
+                showReview(plans, downloads: downloads, selection: selection)
             case .failure(let error):
                 transferReview = .failed(Self.transferMessage(for: error, action: action, fallback: "Não foi possível preparar a prévia."))
             }
         }
+    }
+
+    private func showReview(
+        _ plans: [ReviewedTransfer], downloads: [Download], selection: FileCommand.Selection?
+    ) {
+        guard let download = downloads.first, plans.count == downloads.count else {
+            transferReview = .failed("Não foi possível revisar todos os arquivos. Confira a seleção.")
+            return
+        }
+        let scope: BatchSelection
+        switch selection {
+        case .recent(let count):
+            scope = .recent(RecentSelection(requested: count, files: downloads))
+        case .allDirectFiles, .fileType:
+            scope = .directFiles(filter: selection?.typeFilter)
+        case .named, nil:
+            guard plans.count > 1 else {
+                transferReview = .ready(plans[0], sourceID: download.sourceBaseID)
+                return
+            }
+            scope = .named
+        }
+        transferReview = .batchReady(plans, sourceID: download.sourceBaseID, selection: scope)
     }
 
     func confirmReview(destructive: Bool = false) {
@@ -447,7 +474,8 @@ final class FolderPicker: ObservableObject {
                     }.value
                 } catch {
                     let reason = Self.transferMessage(for: error, action: first.action, fallback: "Revise a seleção.")
-                    transferReview = .failed("Nenhum arquivo transferido. \(reason)")
+                    let summary = first.action == .rename ? "Nenhum arquivo renomeado." : "Nenhum arquivo transferido."
+                    transferReview = .failed("\(summary) \(reason)")
                     return
                 }
             }

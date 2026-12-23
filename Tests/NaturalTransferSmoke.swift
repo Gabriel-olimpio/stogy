@@ -120,6 +120,10 @@ struct NaturalTransferSmoke {
             ("Pode copiar os últimos três arquivos de Aulas para Projetos?", "copie os últimos 3 arquivos de Aulas para Projetos"),
             ("Please move the latest two files from Curso into Backup.", "move the last 2 files from Curso to Backup"),
             ("Pode mover todos os arquivos da pasta Aulas para Projetos?", "mova todos os arquivos de Aulas para Projetos"),
+            ("Pode renomear todos os PDFs de Faculdade para Aula-01, Aula-02...", "rename all PDFs from Faculdade to Aula-##"),
+            ("Please rename all images from Photos to Trip-###.", "renomeie todas as imagens de Photos para Trip-###"),
+            ("Renomeie b.txt e a.txt de X como Nota-##.", "rename b.txt and a.txt from X to Nota-##"),
+            ("Please rename the last two files to Log-##.", "renomeie os últimos 2 arquivos para Log-##"),
             ("Pode copiar todos os PDFs da pasta A para B?", "copy all PDFs from A to B"),
             ("Please move all images from My Exams into Backup.", "mova todas as imagens de My Exams para Backup"),
             ("Copie todos os arquivos .csv para Tabelas.", "copy all .CSV files to Tabelas"),
@@ -135,6 +139,9 @@ struct NaturalTransferSmoke {
             precondition(actual == expected, "Divergência: \(text)")
         }
         for text in [
+            "Não renomeie todos os PDFs para Aula-##.", "Rename all files to Final.txt.",
+            "Please rename a and b to Same.", "Rename all PDFs to Name-## and delete a.",
+            "Organize all images as Photo-##.", "Rename all files from A or B to X-##.",
             "Please copy the file all files to A.", "Mova o arquivo todos os arquivos para A.",
             "Não mova todos os arquivos para A.", "Delete all files from A.", "Move all files from A to Trash.",
             "Mova todos os arquivos de A e suas subpastas para B.", "Copy all files except a.pdf to Y.",

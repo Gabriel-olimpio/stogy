@@ -118,6 +118,8 @@ Ao pedir todos os arquivos, manter uma indicação de escopo acima da lista rol�
 
 Na seleção por tipo, mostrar a extensão ou categoria usada acima da lista, ao lado da indicação de escopo. Preservar o filtro ao escolher entre pastas homônimas. Usar o total de correspondências no título e no botão, inclusive no singular. Se não houver correspondências, indicar o filtro e a pasta de origem e oferecer edição sem confirmação.
 
+Na renomeação em lote, mostrar a pasta comum uma vez, a ordem de numeração e a preservação das extensões. Cada linha rolável deve exibir nome antigo → nome novo por inteiro e permitir consultar os dois caminhos. Manter o filtro ou o aviso de quantidade insuficiente quando aplicável. Usar “Renomear” com a quantidade real no título e no botão. Conservar os mesmos pares no resultado, identificando falhas individuais sem renumerar os itens restantes.
+
 ### 3.3 Ambiguity — Esclarecimento
 
 Exibir pergunta curta e lista de opções reais (nome + caminho). Setas selecionam, Enter escolhe e volta ao planejamento; não executa. Se nada encontrado, explicar e oferecer editar/cadastrar pasta autorizada. Não inventar resultados ou selecionar destino ambíguo automaticamente.

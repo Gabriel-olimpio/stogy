@@ -261,6 +261,36 @@ struct PanelSmoke {
         }
         print("OPS-02: seleção parcial por teclado, lista da prévia, Esc, Enter protegido e ⌘Enter OK.")
         print("OPS-01: origem homônima, arquivo parcial, teclado sem Downloads, Esc, origem ausente e colisão OK.")
+        press("\u{1b}", keyCode: 53, in: panel)
+        panel.show()
+        try await waitForListing(in: panel)
+        for natural in [false, true] {
+            submit(natural ? "Please rename all PDFs from Física to Aula-##."
+                           : "renomeie todos os PDFs de Física para Aula-01, Aula-02...", natural: natural)
+            try await wait("Origem de renomeação") { if case .choosingOrigin = picker.transferReview { return true }; return false }
+            precondition(picker.highlighted == nil)
+            let chosen = picker.matches[0]
+            press("\u{F701}", keyCode: 125, in: panel)
+            press("\r", keyCode: 36, in: panel)
+            try await wait("Pares de renomeação") { if case .batchReady = picker.transferReview { return true }; return false }
+            guard case .batchReady(let plans, let id, .directFiles(.fileExtension("pdf"))) = picker.transferReview
+            else { fatalError("Filtro perdido na renomeação") }
+            precondition(plans.count == 2 && id == chosen.baseID && plans[0].action.batchTitle(2) == "Renomear 2 arquivos")
+            precondition(plans.allSatisfy { $0.action == .rename && $0.paths.source.deletingLastPathComponent().path == chosen.path })
+            precondition(plans.compactMap { $0.paths.destination?.lastPathComponent } == ["Aula-01.pdf", "Aula-02.pdf"])
+            press("\r", keyCode: 36, in: panel)
+            guard case .batchReady = picker.transferReview else { fatalError("Enter renomeou o lote") }
+            if !natural {
+                press("\u{1b}", keyCode: 53, in: panel)
+                precondition(plans.allSatisfy { files.fileExists(atPath: $0.paths.source.path) && !files.fileExists(atPath: $0.paths.destination!.path) })
+            } else {
+                press("\r", keyCode: 36, in: panel, modifiers: .command)
+                try await wait("Renomeação confirmada") { picker.hasResult }
+                guard case .batchCompleted(_, let errors) = picker.transferReview else { fatalError("Sem resultado") }
+                precondition(errors.isEmpty && plans.allSatisfy { files.fileExists(atPath: $0.paths.destination!.path) })
+            }
+        }
+        print("OPS-02: renomeação por filtro, escolha de pasta, prévia dos pares, Enter, Esc e ⌘Enter OK.")
     }
 
     @MainActor

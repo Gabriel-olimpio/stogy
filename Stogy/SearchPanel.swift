@@ -712,7 +712,7 @@ private struct SearchContent: View {
             LauncherStatus(title: "Não foi possível interpretar", detail: message,
                            symbol: "exclamationmark.circle", tone: .warning)
         case .resolvingCommand(let action):
-            let title = action == .rename || action == .trash ? "Localizando arquivo…" : "Localizando arquivo e pasta…"
+            let title = action == .trash ? "Localizando arquivo…" : "Localizando arquivos…"
             LauncherStatus(title: title, symbol: "magnifyingglass", busy: true)
         case .choosingSource(let command, let files, let selected):
             VStack(alignment: .leading, spacing: 0) {
@@ -751,7 +751,7 @@ private struct SearchContent: View {
             LauncherStatus(title: "Revalidando a seleção…", symbol: "doc.text.magnifyingglass", busy: true)
         case .batchProgress(let action, let processed, let total):
             VStack(spacing: 12) {
-                Text(action == .move ? "Movendo arquivos…" : "Copiando arquivos…").font(.headline)
+                Text(action.batchProgressTitle).font(.headline)
                 ProgressView(value: Double(processed), total: Double(total)).frame(width: 220)
                 Text("\(processed) de \(total) processados").monospacedDigit()
             }
@@ -771,7 +771,11 @@ private struct SearchContent: View {
                 let english = example.hasPrefix("move ") || example.hasPrefix("copy ")
                 let groups = english ? "“the last 4 files”, “all files” ou “all PDFs”"
                                      : "“os últimos 4 arquivos”, “todos os arquivos” ou “todos os PDFs”"
-                let listHint = action == .move || action == .copy ? "\nUse uma lista ou peça \(groups)." : ""
+                let listHint: String = switch action {
+                case .rename: example.hasPrefix("rename ") ? "\nEm lote, use “rename all PDFs to Lesson-##”." : "\nEm lote, use “renomeie todos os PDFs para Aula-##”."
+                case .move, .copy: "\nUse uma lista ou peça \(groups)."
+                case .trash: ""
+                }
                 LauncherStatus(title: "Formato do comando", detail: "\(example)\(listHint)\nSem origem indicada, a busca usa Downloads.",
                                symbol: action.launcherSymbol)
             } else if folderPicker.screen == .downloads, picker.needsAuthorization {

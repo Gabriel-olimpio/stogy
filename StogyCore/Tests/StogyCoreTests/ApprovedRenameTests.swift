@@ -27,6 +27,17 @@ import Testing
     }
 }
 
+@Test func batchPreflightChecksTheReviewedRenameAndItsAuthorization() throws {
+    try withTransferFixture { root, source, otherDirectory in
+        let plan = try prepareRename(from: source, toName: "Aula-01.txt", within: root)
+        try plan.revalidate(within: root)
+        #expect(throws: MoveError.outsideAuthorizedDirectory) { try plan.revalidate(within: otherDirectory) }
+        try Data("ocupado".utf8).write(to: plan.destination)
+        #expect(throws: MoveError.destinationOccupied) { try plan.revalidate(within: root) }
+        #expect(try Data(contentsOf: source) == Data("original".utf8))
+    }
+}
+
 @Test func renameRequiresASingleFilename() throws {
     try withTransferFixture { root, source, _ in
         for name in ["", ".", "..", "../sample.txt", "/absolute.txt", "dir/new.txt", "dir/\u{0301}new.txt", "a\0b"] {

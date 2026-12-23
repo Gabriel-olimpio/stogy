@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import StogyCore
 
@@ -299,6 +300,48 @@ import Testing
     ])
     func rejectsUnsafeTypeFilters(_ text: String) {
         #expect(throws: FileCommand.ParseError.self) { try FileCommand(parsing: text) }
+    }
+
+    @Test(arguments: [
+        "renomeie todos os PDFs de Faculdade para Aula-##",
+        "renomeie todos os PDFs de Faculdade para Aula-01, Aula-02...",
+        "renomeie todos os PDFs da pasta Faculdade para Aula-01, Aula-02, …",
+        "rename all PDFs from Faculdade to Aula-##"
+    ])
+    func numberedRenamePreservesTheSelection(_ input: String) throws {
+        let command = try FileCommand(parsing: input)
+        #expect(command.action == .rename && command.sourceName == "Faculdade")
+        #expect(command.selection == .fileType(.fileExtension("pdf")))
+        #expect(command.targetName == "Aula-##")
+        let rule = try #require(command.renameRule)
+        #expect(rule.name(for: URL(filePath: "prova.final.PDF"), at: 0) == "Aula-01.PDF")
+        #expect(rule.name(for: URL(filePath: "sem extensão"), at: 9) == "Aula-10")
+        #expect(rule.name(for: URL(filePath: "foto.png"), at: 99) == "Aula-100.png")
+    }
+
+    @Test func numberedRenameSupportsExistingSelectors() throws {
+        let list = try FileCommand(parsing: "renomeie “b e c.png” e a.txt de X para “Meu trabalho ###”")
+        #expect(list.filenames == ["b e c.png", "a.txt"] && list.sourceName == "X")
+        #expect(list.renameRule != nil)
+        let recent = try FileCommand(parsing: "rename the last 3 files from Photos to Trip-#")
+        #expect(recent.recentCount == 3 && recent.renameRule != nil)
+        let all = try FileCommand(parsing: "renomeie todos os arquivos para Item-##")
+        #expect(all.selection == .allDirectFiles && all.renameRule != nil)
+        let single = try FileCommand(parsing: "rename “all files” to Report.txt")
+        #expect(single.renameRule == nil && single.filename == "all files")
+    }
+
+    @Test(arguments: [
+        "renomeie todos os PDFs de A para Aula", "rename a and b to ###",
+        "renomeie a e b para Aula-01, Aula-03...", "rename all files to A-01, B-02...",
+        "renomeie todos os arquivos para Aula-##.pdf", "rename all files to a-#-#",
+        "rename all PDFs to ../A-##", "rename all images to .hidden-##",
+        "rename all files from X including subfolders to Trip-##",
+        "renomeie a e a para A-##", "renomeie a e b para Aula-## e apague os originais",
+        "send all PDFs to Trash"
+    ])
+    func rejectsAmbiguousOrUnsafeRenameRules(_ input: String) {
+        #expect(throws: FileCommand.ParseError.self) { try FileCommand(parsing: input) }
     }
 
     @Test func allDirectFilesPreserveFoldersAndAction() throws {
