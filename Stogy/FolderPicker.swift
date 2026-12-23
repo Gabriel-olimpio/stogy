@@ -97,7 +97,7 @@ final class FolderPicker: ObservableObject {
     enum BatchSelection {
         case named
         case recent(RecentSelection)
-        case allDirectFiles
+        case directFiles(filter: FileCommand.FileType?)
     }
 
     enum TransferReview {
@@ -184,7 +184,7 @@ final class FolderPicker: ObservableObject {
             transferReview = .failed("Use o nome do arquivo e da pasta, sem caminhos.")
         } catch {
             let example = FileCommand.example(for: text) ?? FileCommand.Action.move.example
-            transferReview = .failed("Use aspas nos nomes com separadores. Para mover ou copiar, tente “os últimos 2 arquivos” ou “todos os arquivos”.\n\(example)")
+            transferReview = .failed("Use aspas nos nomes com separadores. Para mover ou copiar, tente “os últimos 2 arquivos”, “todos os arquivos” ou “todos os PDFs”.\n\(example)")
         }
     }
 
@@ -245,9 +245,12 @@ final class FolderPicker: ObservableObject {
             var selection = selectedFiles
             let location = directory ?? sourceRoot
             switch command.selection {
-            case .allDirectFiles:
-                selection = try Download.list(in: location, sourceBaseID: id, requireComplete: true)
-                guard !selection.isEmpty else { throw CommandLookupError.noDirectFiles(location.lastPathComponent) }
+            case .allDirectFiles, .fileType:
+                let filter = command.selection.typeFilter
+                selection = try Download.list(in: location, sourceBaseID: id, requireComplete: true, filter: filter)
+                guard !selection.isEmpty else {
+                    throw CommandLookupError.noDirectFiles(location.lastPathComponent, filter)
+                }
             case .recent(let limit):
                 selection = try Download.recent(in: location, count: limit, sourceBaseID: id)
                 guard !selection.isEmpty else { throw CommandLookupError.noRecentFiles(location.lastPathComponent) }
@@ -332,7 +335,7 @@ final class FolderPicker: ObservableObject {
     }
 
     private enum CommandLookupError: Error {
-        case noDirectFiles(String)
+        case noDirectFiles(String, FileCommand.FileType?)
         case noRecentFiles(String)
         case missingFile(String, String)
         case duplicate(String)
@@ -394,8 +397,8 @@ final class FolderPicker: ObservableObject {
                 switch selection {
                 case .recent(let count):
                     scope = .recent(RecentSelection(requested: count, files: downloads))
-                case .allDirectFiles:
-                    scope = .allDirectFiles
+                case .allDirectFiles, .fileType:
+                    scope = .directFiles(filter: selection?.typeFilter)
                 case .named, nil:
                     guard plans.count > 1 else {
                         transferReview = .ready(plans[0], sourceID: download.sourceBaseID)
@@ -485,7 +488,9 @@ final class FolderPicker: ObservableObject {
         switch error {
         case let failure as DownloadsAccess.Failure:
             failure.localizedDescription
-        case CommandLookupError.noDirectFiles(let name):
+        case CommandLookupError.noDirectFiles(let name, let filter?):
+            "\(filter.filterLabel) · Nenhum arquivo visível correspondente diretamente em “\(name)”. Revise o tipo ou a origem."
+        case CommandLookupError.noDirectFiles(let name, nil):
             "Nenhum arquivo visível diretamente em “\(name)”. Subpastas e links simbólicos ficam de fora."
         case CommandLookupError.noRecentFiles(let name):
             "Nenhum arquivo com data disponível diretamente em “\(name)”. Confira a origem ou indique os nomes."

@@ -321,6 +321,63 @@ struct OperationHistorySmoke {
                                parent: parent, origin: origin, destination: destination)
         try await checkRecency(picker, history: history, origin: empty, destination: destination)
         try await checkAllDirectFiles(picker, history: history, parent: parent, destination: destination)
+        try await checkFileType(picker, history: history, parent: parent)
+    }
+
+    @MainActor
+    static func checkFileType(_ picker: FolderPicker, history: OperationHistory, parent: URL) async throws {
+        let files = FileManager.default
+        let x = parent.appending(path: "X")
+        let y = parent.appending(path: "Y")
+        for folder in [x, y] { try files.createDirectory(at: folder, withIntermediateDirectories: false) }
+        let pdfs = ["p2.pdf", "Prova.final.PDF"]
+        let images = ["p2.jpeg", "Mapa.PNG"]
+        let originals = pdfs + images + ["p2.pdf.txt", "sem extensão"]
+        for name in originals { try Data(name.utf8).write(to: x.appending(path: name)) }
+        func preview(_ command: String, names: [String]) async -> [FolderPicker.ReviewedTransfer] {
+            picker.cancelReview()
+            picker.resolveCommand(command)
+            await wait(picker, command) { if case .batchReady = picker.transferReview { return true }; return false }
+            guard case .batchReady(let plans, _, .directFiles(.some)) = picker.transferReview else { fatalError("Filtro ausente") }
+            precondition(plans.count == names.count && Set(plans.map { $0.paths.source.lastPathComponent }) == Set(names))
+            precondition(plans.allSatisfy { $0.paths.destination?.deletingLastPathComponent().path == y.path })
+            return plans
+        }
+        func records() throws -> [OperationHistoryEntry] {
+            try history.open().mainContext.fetch(FetchDescriptor<OperationHistoryEntry>())
+                .filter { $0.sourcePath.hasPrefix(x.path + "/") }
+        }
+        let command = "copie todos os PDFs de X para Y"
+        let plans = await preview(command, names: pdfs)
+        try check(files.contentsOfDirectory(atPath: y.path).isEmpty)
+        let occupied = plans[1].paths.destination!
+        let preserved = Data("ocupado".utf8)
+        try preserved.write(to: occupied)
+        picker.confirmReview()
+        await wait(picker, "conflito no segundo PDF") { if case .failed = picker.transferReview { return true }; return false }
+        try check(Data(contentsOf: occupied) == preserved && records().isEmpty)
+        precondition(!files.fileExists(atPath: plans[0].paths.destination!.path))
+        try files.removeItem(at: occupied)
+
+        _ = await preview(command, names: pdfs)
+        try Data().write(to: x.appending(path: "Atrasado.pdf"))
+        picker.confirmReview()
+        await wait(picker, "cópia de PDFs") { picker.hasResult }
+        try check(Set(files.contentsOfDirectory(atPath: y.path)) == Set(pdfs))
+        for name in originals { try check(Data(contentsOf: x.appending(path: name)) == Data(name.utf8)) }
+        let copies = try records()
+        precondition(copies.count == 2 && copies.allSatisfy { $0.action == .copy })
+        for entry in copies {
+            let undo = try await history.prepareUndo(for: entry)
+            try await history.undo(undo, for: entry, approved: true)
+        }
+        _ = await preview("move all images from X to Y", names: images)
+        picker.confirmReview()
+        await wait(picker, "movimentação das imagens") { picker.hasResult }
+        try check(Set(files.contentsOfDirectory(atPath: y.path)) == Set(images))
+        try check(Set(files.contentsOfDirectory(atPath: x.path)) == Set(pdfs + ["p2.pdf.txt", "sem extensão", "Atrasado.pdf"]))
+        try check(records().filter { $0.action == .move }.count == 2)
+        print("OPS-02 T14: conflito, cópia só dos PDFs revisados, originais, histórico, desfazer e mover imagens OK.")
     }
 
     @MainActor
@@ -346,7 +403,7 @@ struct OperationHistorySmoke {
             picker.cancelReview()
             picker.resolveCommand(command)
             await wait(picker, command) { if case .batchReady = picker.transferReview { return true }; return false }
-            guard case .batchReady(let plans, _, .allDirectFiles) = picker.transferReview else { fatalError("Escopo incorreto") }
+            guard case .batchReady(let plans, _, .directFiles(nil)) = picker.transferReview else { fatalError("Escopo incorreto") }
             precondition(plans.count == names.count && Set(plans.map { $0.paths.source.lastPathComponent }) == Set(names))
             precondition(plans.allSatisfy { !files.fileExists(atPath: $0.paths.destination!.path) })
             return plans

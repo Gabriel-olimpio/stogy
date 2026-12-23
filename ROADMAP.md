@@ -188,6 +188,16 @@ Em **⌥Enter**, o interpretador reconhece verbos, expressões de cortesia e con
 - Para validar manualmente, crie duas pastas de teste, autorize ambas e coloque dois arquivos fictícios na origem e um terceiro numa subpasta. Confira os dois nomes na prévia, cancele e repita. Crie outro arquivo direto antes de confirmar a cópia. Só os dois da prévia devem aparecer no destino.
 - O próximo incremento proposto para OPS-02 é a seleção por tipo de arquivo. Renomear e enviar ao Lixo continuam restritos a um arquivo por vez.
 
+### OPS-02 · Seleção por tipo de arquivo
+
+- Mover e copiar aceitam um filtro por comando em português e inglês. O caso T14 é `copie todos os PDFs de X para Y`. Enter e as regras locais de ⌥Enter geram a mesma seleção. Um pedido de grupo desconhecido não é delegado ao modelo para escolher um arquivo.
+- O filtro considera a última extensão sem distinguir maiúsculas de minúsculas. Aceita extensões explícitas com ponto e caracteres alfanuméricos ASCII, formas comuns como PDFs e PNGs e as categorias imagens, vídeos e áudios. Para categorias, o app consulta o [UTType da extensão no macOS](https://developer.apple.com/documentation/uniformtypeidentifiers/uttype-swift.struct/init%28filenameextension%3Aconformingto%3A%29). A classificação depende do nome e não valida o conteúdo.
+- A origem padrão continua sendo Downloads autorizada. O filtro usa a listagem direta de arquivos regulares visíveis e exclui links simbólicos. A prévia mantém o critério após o esclarecimento de pastas homônimas e identifica filtro e origem se não houver resultados. Ao confirmar, apenas os planos exibidos são revalidados.
+- Validação no Mac com dados fictícios em pastas temporárias e Lixo simulado. Build Debug aprovado com App Sandbox e bookmarks na assinatura. Passaram 98 testes em seis suítes do StogyCore e as seis integrações em executáveis separados. As regras locais passaram em 57/57 casos em português e 23/23 em inglês. O caso em inglês que exigia recusar a cópia de PDFs agora exige a seleção por extensão com origem e destino corretos. Três frases ficaram reservadas ao modelo. Sem testar microfone ou Foundation Models real.
+- PanelSmoke verificou seleção vazia, destino homônimo, singular, Enter protegido e Esc. DownloadsSmoke cobriu extensões mistas, categorias, arquivos sem extensão, diretório com sufixo .pdf, link, oculto e subpasta. OperationHistorySmoke verificou que um conflito no segundo PDF bloqueia o lote, que só os dois PDFs revisados são copiados mesmo com a chegada de um terceiro e que os originais permanecem intactos. O teste desfez as cópias individualmente e moveu apenas as duas imagens.
+- Validação manual sugerida com pastas temporárias X e Y. Em X, crie `p2.pdf`, `Prova.final.PDF`, `p2.jpeg` e `p2.pdf.txt`. Autorize ambas, execute o pedido do T14 e confira a indicação de extensão e a lista com dois itens. Cancele, revise de novo e confirme. Confira os dois PDFs em Y e os quatro originais em X.
+- O próximo incremento sugerido para OPS-02 é a renomeação em lote com uma regra explícita, prévia individual e verificação de colisões entre os novos nomes. Lixo em lote fica para uma entrega separada.
+
 ### Checklist para lançar a v1.0 no GitHub
 
 - [ ] Ajustar a versão do app para `1.0.0` e identificar o commit exato usado para gerar o binário validado.

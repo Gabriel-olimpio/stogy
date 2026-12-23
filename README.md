@@ -7,7 +7,7 @@ Stogy é um organizador de arquivos para macOS que fica na barra de menus. Abra 
 ## O que já funciona
 
 - **Busca por nome** nas pastas autorizadas e suas subpastas, com caminho completo para distinguir arquivos homônimos e opção de mostrar o resultado no Finder.
-- **Mover, copiar, renomear e enviar ao Lixo** um arquivo. Na versão em desenvolvimento, você também pode mover ou copiar vários arquivos entre pastas autorizadas, indicando os nomes, pedindo os mais recentes por quantidade ou selecionando todos os arquivos visíveis diretamente na origem. As operações mostram uma prévia, revalidam o arquivo e preservam destinos ocupados.
+- **Mover, copiar, renomear e enviar ao Lixo** um arquivo. Na versão em desenvolvimento, você também pode mover ou copiar vários arquivos entre pastas autorizadas, selecionando por nome, quantidade e recência, tipo ou todos os arquivos visíveis diretamente na origem. As operações mostram uma prévia, revalidam o arquivo e preservam destinos ocupados.
 - **Comandos escritos e ditado do macOS.** Pedidos em linguagem natural usam o Foundation Models da Apple quando disponível.
 - **Histórico local** das operações concluídas, com desfazer quando o registro e o estado dos arquivos permitem revalidar a ação.
 
@@ -123,6 +123,20 @@ Se houver menos arquivos que o pedido, confira o aviso e a quantidade real no bo
 **Enter** e **⌥Enter** reconhecem esses pedidos localmente. Só entram arquivos regulares visíveis diretamente na origem, mesmo sem data disponível. Subpastas, arquivos ocultos e links simbólicos ficam de fora. Sem origem indicada, o Stogy usa a pasta Downloads se ela estiver autorizada. Para selecionar um arquivo chamado literalmente `todos os arquivos`, use aspas.
 
 Confira a quantidade, os caminhos e cada nome na prévia. Se a origem estiver vazia ou só contiver itens excluídos da seleção, o Stogy informa a pasta e não oferece confirmação. **Enter** sozinho não transfere arquivos. Use o botão com a quantidade ou **⌘Enter** para confirmar. Para incluir arquivos que chegaram depois, volte com **Esc** e faça uma nova prévia.
+
+### Mover ou copiar por tipo
+
+- `copie todos os PDFs de X para Y`
+- `mova todas as imagens da pasta Faculdade para Projetos`
+- `copie todos os arquivos .csv para Planilhas`
+- `move all .png files from Photos to Backup`
+- `copy all videos from Curso to Backup`
+
+Use **Enter** ou **⌥Enter**. O filtro considera a última extensão, sem diferenciar maiúsculas e minúsculas. Assim, `Prova.final.PDF` entra no grupo de PDFs e `Prova.pdf.txt` fica de fora. O Stogy não inspeciona o conteúdo. Use aspas para tratar `"todos os PDFs"` como nome literal.
+
+Peça um tipo por vez. Para uma extensão exata, use um ponto seguido de letras de A a Z ou dígitos, como `.swift` ou `.mp3`. Para uma categoria, peça imagens, vídeos ou áudios (`images`, `videos` ou `audio files`). O macOS identifica os formatos da categoria pela extensão. Por exemplo, `.jpg` seleciona apenas essa extensão, enquanto a categoria de imagens inclui também arquivos `.jpeg` e `.png`.
+
+Confira o filtro e os nomes na prévia. Valem as mesmas regras de origem e confirmação da seleção de todos os arquivos. Sem correspondências, **Esc** permite editar o pedido. A seleção por recência continua separada do filtro por tipo.
 
 ### Ditar ou escrever em linguagem natural
 

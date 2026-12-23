@@ -169,8 +169,9 @@ struct BatchTransferView: View {
                         .font(.system(size: 18, weight: .semibold))
                         .accessibilityAddTraits(.isHeader)
                 }
-                if case .allDirectFiles = selection {
-                    Label("Só arquivos visíveis desta pasta. Sem subpastas ou links simbólicos.", systemImage: "folder")
+                if case .directFiles(let filter) = selection {
+                    let scope = filter.map { "\($0.filterLabel) · " } ?? ""
+                    Label(scope + "Só arquivos visíveis desta pasta. Sem subpastas ou links simbólicos.", systemImage: "folder")
                         .font(.callout)
                         .lineLimit(nil)
                         .fixedSize(horizontal: false, vertical: true)

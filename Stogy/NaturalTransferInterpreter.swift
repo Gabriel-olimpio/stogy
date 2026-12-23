@@ -16,7 +16,7 @@ enum NaturalTransferError: LocalizedError {
         case .invalidCount:
             "Informe uma quantidade inteira maior que zero, como em “mova os últimos 4 arquivos para Receitas”."
         case .unsupportedRequest:
-            "Para mover ou copiar, indique nomes, uma quantidade de arquivos recentes ou “todos os arquivos”. Renomeie ou envie ao Lixo um por vez."
+            "Para mover ou copiar, indique os nomes ou peça um grupo, como “os últimos 3 arquivos” ou “todos os PDFs”. Renomeie ou envie ao Lixo um por vez."
         case .needsNames(.rename):
             "Informe parte do nome atual e o novo nome completo, com a extensão desejada."
         case .needsNames(.trash):
@@ -80,11 +80,10 @@ enum NaturalTransferInterpreter {
         let options: String.CompareOptions = [.regularExpression, .caseInsensitive]
         let quoted = #""[^"]+"|“[^”]+”"#
         let instruction = text.replacingOccurrences(of: quoted, with: "ITEM", options: .regularExpression)
-        let requiresGroup = instruction.range(of: group, options: options) != nil
-        // Allow the exact group phrase only through a matching local command.
-        let withoutAllFiles = instruction.replacingOccurrences(
-            of: #"\b(?:todos\s+(?:os\s+)?arquivos|all\s+(?:the\s+)?files)\b"#, with: "GROUP", options: options
-        )
+        // Only the local parser may bind a single quantifier to an exact group or type.
+        let quantifier = instruction.range(of: #"\b(?:todos|todas|all)\b"#, options: options)
+        let requiresGroup = quantifier != nil || instruction.range(of: group, options: options) != nil
+        let checked = quantifier.map { instruction.replacingCharacters(in: $0, with: "GROUP") } ?? instruction
         let blocked = [
             unsupported,
             #"["“”;]|\b(?:nao|without|sem|esvazi\p{L}*)\b"#,
@@ -93,7 +92,7 @@ enum NaturalTransferInterpreter {
             #"^de\s+(?!downloads\b|o\s+nome\s+)\S|\b(?:delete|trash|rename)\b.*\bin\s+(?!downloads\b)"#,
             #"\b(?:depois|then|ou|or)\b"#,
         ]
-        guard !blocked.contains(where: { withoutAllFiles.range(of: $0, options: options) != nil }) else {
+        guard !blocked.contains(where: { checked.range(of: $0, options: options) != nil }) else {
             throw NaturalTransferError.unsupportedRequest
         }
 
@@ -166,8 +165,8 @@ enum NaturalTransferInterpreter {
             } catch {
                 throw NaturalTransferError.unsupportedRequest
             }
-            if withoutAllFiles != instruction {
-                guard command.selection == .allDirectFiles,
+            if quantifier != nil {
+                guard command.selection == .allDirectFiles || command.selection.typeFilter != nil,
                       instruction.range(of: #"\b(?:o arquivo|the file)\b"#, options: options) == nil
                 else { throw NaturalTransferError.unsupportedRequest }
             } else if requiresGroup && command.recentCount == nil {

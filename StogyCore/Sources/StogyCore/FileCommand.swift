@@ -23,13 +23,46 @@ public struct FileCommand: Equatable, Sendable {
         case invalidCount
     }
 
-    public let action: Action
+    public enum FileType: Equatable, Sendable {
+        case fileExtension(String)
+        case images, videos, audio
+
+        fileprivate static func parse(_ operand: String, english: Bool) throws -> Self? {
+            let prefixes = english ? ["all the ", "all "] : ["todos os ", "todas as ", "todos ", "todas "]
+            guard let prefix = prefixes.first(where: { operand.hasPrefix($0) }) else { return nil }
+            var token = String(operand.dropFirst(prefix.count))
+            switch (english, token) {
+            case (false, "imagens"), (true, "images"): return .images
+            case (false, "vídeos"), (false, "videos"), (true, "videos"): return .videos
+            case (false, "áudios"), (false, "audios"), (true, "audio files"): return .audio
+            default: break
+            }
+            if english && token.hasSuffix(" files") { token.removeLast(" files".count) }
+            if !english && token.hasPrefix("arquivos ") { token.removeFirst("arquivos ".count) }
+            // A leading dot makes any explicit extension unambiguous. Never infer one from an adjective.
+            if token.hasPrefix(".") { return .fileExtension(String(token.dropFirst())) }
+            let formats = ["pdf", "png", "jpg", "jpeg", "heic", "gif", "webp", "svg", "txt", "md",
+                           "csv", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "zip", "mp3", "mp4", "mov"]
+            guard let ext = formats.first(where: { token == $0 || token == $0 + "s" }) else {
+                throw ParseError.invalidSyntax
+            }
+            return .fileExtension(ext)
+        }
+    }
+
     public enum Selection: Equatable, Sendable {
         case named([String])
         case recent(Int)
         case allDirectFiles
+        case fileType(FileType)
+
+        public var typeFilter: FileType? {
+            if case .fileType(let filter) = self { return filter }
+            return nil
+        }
     }
 
+    public let action: Action
     public let selection: Selection
     public var filenames: [String] {
         if case .named(let names) = selection { return names }
@@ -99,11 +132,12 @@ public struct FileCommand: Equatable, Sendable {
 
     // Match the complete, unquoted file operand before interpreting individual names.
     private static func groupSelection(_ operand: Substring, english: Bool) throws -> Selection? {
-        let text = operand.folding(options: [.caseInsensitive, .diacriticInsensitive],
-                                   locale: Locale(identifier: "en_US_POSIX"))
-            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let literal = operand.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let text = literal.folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US_POSIX"))
         let all = english ? ["all files", "all the files"] : ["todos os arquivos", "todos arquivos"]
         if all.contains(text) { return .allDirectFiles }
+        // Keep the exact extension, even when command words tolerate missing accents.
+        if let type = try FileType.parse(literal, english: english) { return .fileType(type) }
         let number = #"(-?[a-z0-9]+)"#
         let pattern: String
         if english {
@@ -209,13 +243,14 @@ public struct FileCommand: Equatable, Sendable {
         if let group = try Self.groupSelection(list, english: english) {
             guard action == .move || action == .copy else { throw ParseError.invalidSyntax }
             let source = result.range(at: 3).location == NSNotFound ? nil : try parseName(nameAt(3), index: 3)
-            if let source, list.range(of: #"\b(?:downloads?|baixados?|downloaded)\b"#,
-                                      options: [.caseInsensitive, .regularExpression]) != nil,
+            if case .recent = group, let source,
+               list.range(of: #"\b(?:downloads?|baixados?|downloaded)\b"#,
+                          options: [.caseInsensitive, .regularExpression]) != nil,
                source.caseInsensitiveCompare("Downloads") != .orderedSame {
                 throw ParseError.invalidSyntax
             }
             let target = try parseName(nameAt(4), index: 4)
-            if group == .allDirectFiles {
+            if group == .allDirectFiles || group.typeFilter != nil {
                 // Reject scope modifiers instead of treating them as part of an unquoted folder name.
                 let modifiers = #"\b(?:subpastas?|subfolders?|subdirectories|recursiv\p{L}*|incluindo|including|exceto|except|menos|without|sem|lixo|lixeira|trash)\b"#
                 for index in [3, 4] where result.range(at: index).location != NSNotFound {
@@ -279,7 +314,12 @@ public struct FileCommand: Equatable, Sendable {
         case .recent(let count):
             guard count > 0 else { throw ParseError.invalidCount }
             fallthrough
-        case .allDirectFiles:
+        case .allDirectFiles, .fileType:
+            if case .fileType(.fileExtension(let ext)) = selection {
+                guard ext.range(of: #"\A[a-z0-9]+\z"#, options: .regularExpression) != nil else {
+                    throw ParseError.invalidSyntax
+                }
+            }
             guard action == .move || action == .copy else { throw ParseError.invalidSyntax }
         }
         if let sourceName, !Self.isName(sourceName[...]) { throw ParseError.invalidName }

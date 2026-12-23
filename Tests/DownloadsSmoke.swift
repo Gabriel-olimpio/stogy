@@ -51,6 +51,22 @@ struct DownloadsSmoke {
         precondition(only.map(\.name) == Array(recent.prefix(1)).map(\.name))
         print("Recência: adição, modificação, ordem de desempate, quantidade e exclusão de ocultos, subpastas e links OK.")
 
+        for name in ["Mapa.PNG", "Foto.JpEg", "Filme.mp4", "Som.mp3", "A.pdf.txt", "sem extensão", ".oculto.PDF"] {
+            try Data(name.utf8).write(to: folder.appending(path: name))
+        }
+        try Data().write(to: subfolder.appending(path: "Dentro.pdf"))
+        try files.createDirectory(at: folder.appending(path: "Pasta.pdf"), withIntermediateDirectories: false)
+        let cases: [(FileCommand.FileType, Set<String>)] = [
+            (.fileExtension("pdf"), ["Relatório.PDF"]), (.fileExtension("txt"), ["Notas.txt", "A.pdf.txt"]),
+            (.images, ["Mapa.PNG", "Foto.JpEg"]), (.videos, ["Filme.mp4"]), (.audio, ["Som.mp3"]),
+            (.fileExtension("jpg"), [])
+        ]
+        for (type, expected) in cases {
+            let matches = try Download.list(in: folder, requireComplete: true, filter: type)
+            precondition(Set(matches.map(\.name)) == expected, "Filtro \(type) incorreto")
+        }
+        print("OPS-02: PDF, TXT, imagens, vídeo, áudio, última extensão, pasta, link, oculto e subpasta OK.")
+
         let newFile = folder.appendingPathComponent("Novo.txt")
         try Data().write(to: newFile)
         let refreshed = try Download.list(in: folder)

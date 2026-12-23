@@ -1,5 +1,30 @@
 import Foundation
 import StogyCore
+import UniformTypeIdentifiers
+
+extension FileCommand.FileType {
+    var filterLabel: String {
+        switch self {
+        case .fileExtension(let ext): "Extensão .\(ext)"
+        case .images: "Imagens por extensão"
+        case .videos: "Vídeos por extensão"
+        case .audio: "Áudios por extensão"
+        }
+    }
+
+    func matches(_ url: URL) -> Bool {
+        let ext = url.pathExtension.lowercased()
+        guard !ext.isEmpty else { return false }
+        switch self {
+        case .fileExtension(let expected): return ext == expected
+        case .images: return UTType(filenameExtension: ext)?.conforms(to: .image) == true
+        case .audio: return UTType(filenameExtension: ext)?.conforms(to: .audio) == true
+        case .videos:
+            guard let type = UTType(filenameExtension: ext) else { return false }
+            return type.conforms(to: .movie) || type.conforms(to: .video)
+        }
+    }
+}
 
 /// Downloads stays independent of registered folders and never joins the recursive search index.
 struct DownloadsAccess: Equatable, Sendable {
@@ -93,7 +118,10 @@ struct Download: Identifiable, Sendable {
         return query.isEmpty || name.localizedStandardContains(query)
     }
 
-    static func list(in directory: URL, sourceBaseID: UUID? = nil, requireComplete: Bool = false) throws -> [Download] {
+    static func list(
+        in directory: URL, sourceBaseID: UUID? = nil, requireComplete: Bool = false,
+        filter: FileCommand.FileType? = nil
+    ) throws -> [Download] {
         let files = FileManager.default
         let keys: Set<URLResourceKey> = [
             .isRegularFileKey, .isSymbolicLinkKey, .addedToDirectoryDateKey, .contentModificationDateKey
@@ -103,6 +131,7 @@ struct Download: Identifiable, Sendable {
         )
         return try urls.compactMap { url -> Download? in
             try Task.checkCancellation()
+            if let filter, !filter.matches(url) { return nil }
             // A request for all files must not silently omit an unreadable item.
             guard let values = try? url.resourceValues(forKeys: keys),
                   let regular = values.isRegularFile, let link = values.isSymbolicLink else {

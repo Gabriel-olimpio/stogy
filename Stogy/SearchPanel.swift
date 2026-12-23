@@ -769,7 +769,8 @@ private struct SearchContent: View {
             if folderPicker.screen == .downloads, let action = FileCommand.action(in: picker.query) {
                 let example = FileCommand.example(for: picker.query) ?? action.example
                 let english = example.hasPrefix("move ") || example.hasPrefix("copy ")
-                let groups = english ? "“the last 4 files” ou “all files”" : "“os últimos 4 arquivos” ou “todos os arquivos”"
+                let groups = english ? "“the last 4 files”, “all files” ou “all PDFs”"
+                                     : "“os últimos 4 arquivos”, “todos os arquivos” ou “todos os PDFs”"
                 let listHint = action == .move || action == .copy ? "\nUse uma lista ou peça \(groups)." : ""
                 LauncherStatus(title: "Formato do comando", detail: "\(example)\(listHint)\nSem origem indicada, a busca usa Downloads.",
                                symbol: action.launcherSymbol)

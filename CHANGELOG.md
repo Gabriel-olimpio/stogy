@@ -2,6 +2,8 @@
 
 ## Em desenvolvimento
 
+- **Seleção por tipo** para mover ou copiar arquivos por extensão ou categoria, como PDFs, imagens, vídeos e áudios. A prévia identifica o filtro e mostra apenas os arquivos correspondentes diretamente na origem.
+
 - **Todos os arquivos de uma pasta** para mover ou copiar em português e inglês. A prévia mostra apenas os arquivos visíveis diretamente na origem. Subpastas, links simbólicos e arquivos que chegarem depois da prévia ficam de fora.
 
 - **Seleção por quantidade e recência** para mover ou copiar arquivos de Downloads e de outras pastas autorizadas. A prévia identifica a data usada por arquivo, avisa quando há menos itens que o pedido e mantém a seleção até a confirmação.

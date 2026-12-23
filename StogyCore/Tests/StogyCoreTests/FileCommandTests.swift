@@ -170,8 +170,8 @@ import Testing
     }
 
     @Test(arguments: [
-        "copy all PDFs from Downloads to Documents", "move the last 0 downloads to Recipes",
-        "mova os últimos downloads para Receitas", "copie todos os PDFs de Downloads para Documentos",
+        "copy all PDFs except A from Downloads to Documents", "move the last 0 downloads to Recipes",
+        "mova os últimos downloads para Receitas", "copie todos os PDFs de Downloads para Documentos ou Notas",
         "move p2 to Recipes from Desktop", "move p2 from A from B to Recipes", "mova p2 de A de B para Receitas",
         "copy a from ../Documents to B", "mova a.txt de .. para B", "delete a from A or B",
         "mova a.txt de para Aulas", "apague a.txt de",
@@ -267,6 +267,40 @@ import Testing
         #expect(command.filename == nil)
     }
 
+    @Test(arguments: [
+        "copie todos os PDFs de X para Y", "copie todos os arquivos PDF da pasta X para a pasta Y",
+        "copy all PDFs from X to Y", "Copy all the .PDF files from the folder X to Y"
+    ])
+    func recognizesFileTypesInBothLanguages(_ text: String) throws {
+        let expected = try FileCommand(action: .copy, selection: .fileType(.fileExtension("pdf")),
+                                       targetName: "Y", sourceName: "X")
+        #expect(try FileCommand(parsing: text) == expected)
+    }
+
+    @Test func distinguishesFormatsFromLiteralNamesAndCategories() throws {
+        let images = try FileCommand(parsing: #"mova todas as imagens de "Curso de Swift" para “Arte e Cultura”"#)
+        #expect(images.selection == .fileType(.images))
+        #expect(images.sourceName == "Curso de Swift" && images.targetName == "Arte e Cultura")
+        #expect(try FileCommand(parsing: "move all images to A").selection == .fileType(.images))
+        #expect(try FileCommand(parsing: "mova todos os vídeos para A").selection == .fileType(.videos))
+        #expect(try FileCommand(parsing: "copy all audio files to A").selection == .fileType(.audio))
+        #expect(try FileCommand(parsing: "copie todos os arquivos .swift para A").selection == .fileType(.fileExtension("swift")))
+        #expect(try FileCommand(parsing: "copy all PNGs to A").selection == .fileType(.fileExtension("png")))
+        #expect(try FileCommand(parsing: #"mova "todos os PDFs" para A"#).filename == "todos os PDFs")
+        #expect(try FileCommand(parsing: "copy “all images” to B").filename == "all images")
+    }
+
+    @Test(arguments: [
+        "mova todos os PDFs e JPGs de A para B", "copy all PDFs except a.pdf from X to Y",
+        "move all PDFs from X including subfolders to Y", "copie todas as imagens de A para B recursivamente",
+        "copy all .pḋf files to A", "copy all .tar.gz files to A", "copy all .* files to A", "mova todos os arquivos . para B",
+        "mova todos os arquivos recentes para B", "copy all documents to B", "mova todos os PDFs de ../X para Y",
+        "delete all images", "rename all PDFs to X", "envie todos os PDFs ao Lixo", "move all PDFs to Trash"
+    ])
+    func rejectsUnsafeTypeFilters(_ text: String) {
+        #expect(throws: FileCommand.ParseError.self) { try FileCommand(parsing: text) }
+    }
+
     @Test func allDirectFilesPreserveFoldersAndAction() throws {
         let pt = try FileCommand(parsing: #"copie TODOS os arquivos da pasta "Curso de Swift" para a pasta “Arte e Cultura”"#)
         let en = try FileCommand(parsing: #"copy all the files from the folder "Curso de Swift" to “Arte e Cultura”"#)
@@ -287,16 +321,18 @@ import Testing
         "copy all files from A including subfolders to B", "mova todos os arquivos de A para B recursivamente",
         "copie todos os arquivos da pasta A exceto b.txt para C", "copy all files except a.txt to B",
         "mova todos os arquivos e teste.txt para X", "copy all files from ../A to B",
-        "copie todos os arquivos de A para B ou C", "move all PDFs from A to B"
+        "copie todos os arquivos de A para B ou C", "move all files from A and its subfolders to B"
     ])
     func rejectsUnsafeAllFilesRequests(_ text: String) {
         #expect(throws: FileCommand.ParseError.self) { try FileCommand(parsing: text) }
     }
 
-    @Test func allDirectFilesAreOnlyForTransfers() {
+    @Test func directFileGroupsAreOnlyForTransfers() {
         for action in [FileCommand.Action.rename, .trash] {
-            #expect(throws: FileCommand.ParseError.self) {
-                try FileCommand(action: action, selection: .allDirectFiles, targetName: "Lixo")
+            for group in [FileCommand.Selection.allDirectFiles, .fileType(.images)] {
+                #expect(throws: FileCommand.ParseError.self) {
+                    try FileCommand(action: action, selection: group, targetName: "Lixo")
+                }
             }
         }
     }

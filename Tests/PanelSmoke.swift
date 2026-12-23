@@ -151,7 +151,7 @@ struct PanelSmoke {
         press("\u{F701}", keyCode: 125, in: panel)
         press("\r", keyCode: 36, in: panel)
         try await wait("Prévia da origem escolhida") { if case .batchReady = picker.transferReview { return true }; return false }
-        guard case .batchReady(let all, let base, .allDirectFiles) = picker.transferReview else { fatalError("Faltou a origem") }
+        guard case .batchReady(let all, let base, .directFiles(nil)) = picker.transferReview else { fatalError("Faltou a origem") }
         precondition(base == firstOrigin.baseID && all.count == 2)
         precondition(all.allSatisfy { $0.paths.source.deletingLastPathComponent().path == firstOrigin.path })
         press("\r", keyCode: 36, in: panel)
@@ -165,15 +165,37 @@ struct PanelSmoke {
         press("\u{F701}", keyCode: 125, in: panel)
         press("\r", keyCode: 36, in: panel)
         try await wait("Prévia com um arquivo direto") { if case .batchReady = picker.transferReview { return true }; return false }
-        guard case .batchReady(let one, _, .allDirectFiles) = picker.transferReview else { fatalError("Escopo perdido") }
+        guard case .batchReady(let one, _, .directFiles(nil)) = picker.transferReview else { fatalError("Escopo perdido") }
         precondition(one.count == 1 && one[0].paths.source.path == newFile.path && one[0].action.batchTitle(1) == "Copiar 1 arquivo")
         press("\u{1b}", keyCode: 53, in: panel)
         submit("copie todos os arquivos para Entregas")
         try await wait("Todos de Downloads") { if case .batchReady = picker.transferReview { return true }; return false }
-        guard case .batchReady(let implicit, _, .allDirectFiles) = picker.transferReview else { fatalError("Sem Downloads") }
+        guard case .batchReady(let implicit, _, .directFiles(nil)) = picker.transferReview else { fatalError("Sem Downloads") }
         precondition(implicit.count == 2 && implicit.allSatisfy { $0.paths.source.deletingLastPathComponent().path == downloads.path })
         press("\u{1b}", keyCode: 53, in: panel)
         print("OPS-02: todos os arquivos, origem e destino homônimos, Downloads, singular, Enter e Esc OK.")
+        submit("copie todos os PDFs de Originais para Entregas")
+        try await wait("Sem PDFs") { if case .failed = picker.transferReview { return true }; return false }
+        guard case .failed(let empty) = picker.transferReview, empty.contains(".pdf"), empty.contains("Originais")
+        else { fatalError("Faltou indicar tipo e origem") }
+        press("\r", keyCode: 36, in: panel, modifiers: .command)
+        precondition(!picker.moving)
+        press("\u{1b}", keyCode: 53, in: panel)
+
+        submit("Please copy all TXT files from Originais to Física.", natural: true)
+        try await wait("Destino dos TXT") { if case .choosingDestination = picker.transferReview { return true }; return false }
+        precondition(picker.highlighted == nil)
+        press("\u{F701}", keyCode: 125, in: panel)
+        press("\r", keyCode: 36, in: panel)
+        try await wait("Filtro por tipo após escolha") { if case .batchReady = picker.transferReview { return true }; return false }
+        guard case .batchReady(let filtered, _, .directFiles(.fileExtension("txt"))) = picker.transferReview
+        else { fatalError("Filtro perdido") }
+        precondition(filtered.count == 1 && filtered[0].paths.source.path == newFile.path)
+        press("\r", keyCode: 36, in: panel)
+        guard case .batchReady = picker.transferReview else { fatalError("Enter confirmou o filtro") }
+        press("\u{1b}", keyCode: 53, in: panel)
+        precondition(!files.fileExists(atPath: filtered[0].paths.destination!.path))
+        print("OPS-02: filtro vazio, destino homônimo, arquivo único, Enter protegido e Esc OK.")
         for invalid in ["mova os últimos 0 arquivos para Entregas", "move the last downloads to Recipes"] {
             submit(invalid)
             try await wait("Quantidade inválida") { if case .failed = picker.transferReview { return true }; return false }
@@ -685,7 +707,7 @@ struct PanelSmoke {
         precondition(spacedContents == contents)
 
         for text in ["mova p2.jpeg para “Físico Química", "mova p2.jpeg para Físico para Química",
-                     "move p2.jpeg to A to B", "copy all PDFs from Downloads to Documents",
+                     "move p2.jpeg to A to B", "copy all PDFs or images from Downloads to Documents",
                      "move p2.jpeg from Desktop from Docs to Compiladores"] {
             submit(text)
             try await waitForReview()
