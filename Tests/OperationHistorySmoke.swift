@@ -319,6 +319,67 @@ struct OperationHistorySmoke {
 
         try await checkBatches(picker, history: history, bookmarks: bookmarks, sourceID: sourceID,
                                parent: parent, origin: origin, destination: destination)
+        try await checkRecency(picker, history: history, origin: empty, destination: destination)
+    }
+
+    @MainActor
+    static func checkRecency(_ picker: FolderPicker, history: OperationHistory, origin: URL, destination: URL) async throws {
+        let files = FileManager.default
+        let text = "mova os últimos 2 arquivos de Vazia para Destino"
+        func preview(_ command: String) async {
+            picker.cancelReview()
+            picker.resolveCommand(command)
+            await wait(picker, command) { if case .batchReady = picker.transferReview { return true }; return false }
+        }
+        func records() throws -> [OperationHistoryEntry] {
+            try history.open().mainContext.fetch(FetchDescriptor<OperationHistoryEntry>())
+                .filter { $0.sourcePath.hasPrefix(origin.path + "/") }
+        }
+
+        picker.cancelReview()
+        picker.resolveCommand(text)
+        await wait(picker, "pasta vazia") { if case .failed = picker.transferReview { return true }; return false }
+        let names = ["Teste-C.txt", "Teste-B.txt", "Teste-A.txt"]
+        for name in names { try Data(name.utf8).write(to: origin.appending(path: name)) }
+        await preview(text)
+        guard case .batchReady(let planned, _, let recent?) = picker.transferReview else { fatalError("Sem recentes") }
+        precondition(recent.requested == 2 && planned.count == 2)
+        precondition(planned.map { $0.paths.source } == recent.files.map(\.url))
+        precondition(recent.files[0].date >= recent.files[1].date)
+        let conflict = planned[1].paths.destination!
+        let preserved = Data("preservar".utf8)
+        try preserved.write(to: conflict)
+        picker.confirmReview()
+        await wait(picker, "conflito no último item") { if case .failed = picker.transferReview { return true }; return false }
+        precondition(!files.fileExists(atPath: planned[0].paths.destination!.path))
+        try check(Data(contentsOf: conflict) == preserved)
+        try check(records().isEmpty)
+        try files.removeItem(at: conflict)
+
+        await preview(text)
+        guard case .batchReady(let reviewed, _, _) = picker.transferReview else { fatalError("Sem seleção") }
+        let extra = origin.appending(path: "Chegou depois.txt")
+        try Data("novo".utf8).write(to: extra)
+        picker.confirmReview()
+        await wait(picker, "movimentação dos recentes") { picker.hasResult }
+        let moved = try records()
+        precondition(moved.count == 2 && Set(moved.map(\.sourcePath)) == Set(reviewed.map { $0.paths.source.path }))
+        precondition(files.fileExists(atPath: extra.path))
+        for entry in moved {
+            let undo = try await history.prepareUndo(for: entry)
+            try await history.undo(undo, for: entry, approved: true)
+        }
+        await preview("copy the last 8 files from Vazia to Destino")
+        guard case .batchReady(let copies, _, let fewer?) = picker.transferReview else { fatalError("Sem aviso") }
+        precondition(fewer.requested == 8 && copies.count == 4)
+        precondition(copies.allSatisfy { !files.fileExists(atPath: $0.paths.destination!.path) })
+        picker.confirmReview()
+        await wait(picker, "cópia parcial em quantidade") { picker.hasResult }
+        try check(records().filter { $0.action == .copy }.count == 4)
+        for plan in copies {
+            try check(Data(contentsOf: plan.paths.source) == Data(contentsOf: plan.paths.destination!))
+        }
+        print("OPS-02: recência, pasta vazia, conflito, seleção congelada em 2, desfazer e cópia de 4 dos 8 pedidos OK.")
     }
 
     @MainActor
@@ -359,7 +420,7 @@ struct OperationHistorySmoke {
             picker.reviewCandidate()
         }
         await wait(picker, "prévia após duas escolhas") { if case .batchReady = picker.transferReview { return true }; return false }
-        guard case .batchReady(let selected, _) = picker.transferReview else { fatalError("Faltou a lista") }
+        guard case .batchReady(let selected, _, _) = picker.transferReview else { fatalError("Faltou a lista") }
         precondition(selected.map { $0.paths.source.path } == sources.prefix(2).map(\.path))
         picker.cancelReview()
         for command in ["mova Resumo.txt e resumo de Faculdade para Destino",
@@ -373,7 +434,7 @@ struct OperationHistorySmoke {
         await blocked("colisão no segundo item antes da prévia")
         try files.removeItem(at: targets[1])
         await preview(move)
-        guard case .batchReady(let plans, let id) = picker.transferReview else { fatalError("Sem plano") }
+        guard case .batchReady(let plans, let id, _) = picker.transferReview else { fatalError("Sem plano") }
         precondition(id == sourceID && plans.map { $0.paths.source.path } == sources.map(\.path))
         precondition(plans.compactMap { $0.paths.destination?.path } == targets.map(\.path))
         picker.cancelReview()

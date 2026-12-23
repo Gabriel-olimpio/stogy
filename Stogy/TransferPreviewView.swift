@@ -108,7 +108,8 @@ struct TransferPreviewView: View {
 
 extension FileCommand.Action {
     func batchTitle(_ count: Int) -> String {
-        self == .move ? "Mover \(count) arquivos" : "Copiar \(count) arquivos"
+        if count == 1 { return confirmationTitle }
+        return self == .move ? "Mover \(count) arquivos" : "Copiar \(count) arquivos"
     }
 
     var confirmationTitle: String {
@@ -142,6 +143,14 @@ extension FileCommand.Action {
 struct BatchTransferView: View {
     let plans: [FolderPicker.ReviewedTransfer]
     var failures: [URL: String]? = nil
+    var recent: FolderPicker.RecentSelection? = nil
+
+    private func recencyDetail(_ index: Int) -> String? {
+        guard let recent else { return nil }
+        let file = recent.files[index]
+        let label = file.usesModificationDate ? "Modificação" : "Adição à pasta"
+        return label + " · " + file.date.formatted(date: .abbreviated, time: .standard)
+    }
 
     var body: some View {
         if let first = plans.first, let destination = first.paths.destination {
@@ -160,6 +169,13 @@ struct BatchTransferView: View {
                         .font(.system(size: 18, weight: .semibold))
                         .accessibilityAddTraits(.isHeader)
                 }
+                if let recent, recent.requested > plans.count {
+                    Label("Só \(plans.count) de \(recent.requested) com data disponível. Confira a seleção.",
+                          systemImage: "exclamationmark.triangle")
+                        .font(.callout.weight(.medium))
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Text("Origem · \(source)").help(source)
                 Text("Destino · \(target)").help(target)
                 ScrollView {
@@ -167,7 +183,7 @@ struct BatchTransferView: View {
                         ForEach(plans.indices, id: \.self) { index in
                             let paths = plans[index].paths
                             let reason = failures?[paths.source]
-                            let detail = reason ?? (failures == nil ? nil : "Concluído")
+                            let detail = reason ?? (failures == nil ? recencyDetail(index) : "Concluído")
                             let fullPath = "\(paths.source.path) → \(paths.destination?.path ?? target)"
                             LauncherRow(icon: failures == nil ? "doc" : (reason == nil ? "checkmark.circle" : "exclamationmark.triangle"),
                                         title: paths.source.lastPathComponent, detail: detail, height: 40, wrapsText: true)

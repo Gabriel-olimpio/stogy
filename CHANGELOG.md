@@ -2,6 +2,8 @@
 
 ## Em desenvolvimento
 
+- **Seleção por quantidade e recência** para mover ou copiar arquivos de Downloads e de outras pastas autorizadas. A prévia identifica a data usada por arquivo, avisa quando há menos itens que o pedido e mantém a seleção até a confirmação.
+
 - **Listas explícitas para mover e copiar** em português e inglês. A prévia reúne todos os arquivos e a confirmação revalida a seleção inteira antes de começar. O resultado identifica falhas por arquivo e o histórico registra cada sucesso para desfazer individualmente.
 
 - **Origem explícita** em português e inglês. Comandos como `mova prova.pdf de Faculdade para Compiladores` e `copy prova.pdf from Faculdade to Projetos` usam as pastas autorizadas. Renomear e enviar ao Lixo também aceitam origem. O painel pede esclarecimento para pastas homônimas e o histórico conserva a origem para desfazer. Sem origem indicada, o padrão continua sendo Downloads.

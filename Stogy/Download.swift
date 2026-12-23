@@ -69,6 +69,7 @@ struct DownloadsAccess: Equatable, Sendable {
 struct Download: Identifiable, Sendable {
     let url: URL
     let date: Date
+    let usesModificationDate: Bool
     let sourceBaseID: UUID?
 
     var id: URL { url }
@@ -77,7 +78,14 @@ struct Download: Identifiable, Sendable {
     init(url: URL, addedAt: Date?, modifiedAt: Date?, sourceBaseID: UUID? = nil) {
         self.sourceBaseID = sourceBaseID
         self.url = url
-        date = addedAt ?? modifiedAt ?? .distantPast
+        func usable(_ date: Date?) -> Date? {
+            guard let date, date > .distantPast, date < .distantFuture else { return nil }
+            return date
+        }
+        let added = usable(addedAt)
+        let modified = usable(modifiedAt)
+        usesModificationDate = added == nil && modified != nil
+        date = added ?? modified ?? .distantPast
     }
 
     func matches(_ query: String) -> Bool {
@@ -98,10 +106,18 @@ struct Download: Identifiable, Sendable {
             guard let values = try? url.resourceValues(forKeys: keys),
                   values.isRegularFile == true, values.isSymbolicLink == false else { return nil }
             return Download(url: url, addedAt: values.addedToDirectoryDate, modifiedAt: values.contentModificationDate, sourceBaseID: sourceBaseID)
-        }.sorted {
-            if $0.date == $1.date { return $0.name < $1.name }
-            return $0.date > $1.date
-        }
+        }.sorted(by: newestFirst)
+    }
+
+    static func newestFirst(_ lhs: Download, _ rhs: Download) -> Bool {
+        if lhs.date != rhs.date { return lhs.date > rhs.date }
+        return lhs.name.utf8.lexicographicallyPrecedes(rhs.name.utf8)
+    }
+
+    static func recent(in directory: URL, count: Int, sourceBaseID: UUID?) throws -> [Download] {
+        let ordered = try list(in: directory, sourceBaseID: sourceBaseID)
+        // Undated files remain searchable by name but cannot establish recency.
+        return Array(ordered.prefix(count).prefix { $0.date != .distantPast })
     }
 
     static func isAccessDenied(_ error: Error) -> Bool {

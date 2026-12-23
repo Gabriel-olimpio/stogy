@@ -728,9 +728,9 @@ private struct SearchContent: View {
                 clarification("Qual é a pasta de origem “\(command.sourceName ?? "")”?")
                 DestinationResults(picker: folderPicker, configure: configure)
             }
-        case .choosingDestination(let name, _, _):
+        case .choosingDestination(let command, _):
             VStack(alignment: .leading, spacing: 0) {
-                clarification("Qual pasta “\(name)” você quer usar?")
+                clarification("Qual pasta “\(command.targetName)” você quer usar?")
                 DestinationResults(picker: folderPicker, configure: configure)
             }
         case .missingOrigin(let name):
@@ -745,8 +745,8 @@ private struct SearchContent: View {
             LauncherStatus(title: "Preparando a prévia…", symbol: "doc.text.magnifyingglass", busy: true)
         case .ready(let plan, _):
             TransferPreviewView(action: plan.action, source: plan.paths.source, destination: plan.paths.destination)
-        case .batchReady(let plans, _):
-            BatchTransferView(plans: plans)
+        case .batchReady(let plans, _, let recent):
+            BatchTransferView(plans: plans, recent: recent)
         case .checkingBatch:
             LauncherStatus(title: "Revalidando a seleção…", symbol: "doc.text.magnifyingglass", busy: true)
         case .batchProgress(let action, let processed, let total):
@@ -767,8 +767,10 @@ private struct SearchContent: View {
                            symbol: "exclamationmark.triangle", tone: .destructive)
         case nil:
             if folderPicker.screen == .downloads, let action = FileCommand.action(in: picker.query) {
-                let listHint = action == .move || action == .copy ? "\nPara vários arquivos, use vírgulas, “e” ou “and”." : ""
-                LauncherStatus(title: "Formato do comando", detail: "\(FileCommand.example(for: picker.query) ?? action.example)\(listHint)\nSem origem indicada, a busca usa Downloads.",
+                let example = FileCommand.example(for: picker.query) ?? action.example
+                let recent = example.hasPrefix("move ") || example.hasPrefix("copy ") ? "the last 4 files" : "os últimos 4 arquivos"
+                let listHint = action == .move || action == .copy ? "\nUse uma lista ou peça “\(recent)”." : ""
+                LauncherStatus(title: "Formato do comando", detail: "\(example)\(listHint)\nSem origem indicada, a busca usa Downloads.",
                                symbol: action.launcherSymbol)
             } else if folderPicker.screen == .downloads, picker.needsAuthorization {
                 LauncherStatus(title: "Downloads sem acesso", detail: "Autorize Downloads ou indique outra origem no comando.\n\(picker.message)", symbol: "folder.badge.plus")
@@ -867,7 +869,7 @@ private struct SearchContent: View {
                         .help("Selecionar a pasta no macOS (⌘O)")
                 } else if case .failed = folderPicker.transferReview {
                     Button("Configurar pastas", action: configure).buttonStyle(LauncherButtonStyle())
-                } else if case .batchReady(let plans, _) = folderPicker.transferReview, let first = plans.first {
+                } else if case .batchReady(let plans, _, _) = folderPicker.transferReview, let first = plans.first {
                     confirmButton(first.action.batchTitle(plans.count))
                 } else if case .ready(let plan, _) = folderPicker.transferReview, plan.action == .trash {
                     Button(plan.action.confirmationTitle, role: .destructive, action: confirmTrash)

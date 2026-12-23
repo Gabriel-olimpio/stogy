@@ -117,6 +117,8 @@ struct NaturalTransferSmoke {
             ("Quero mandar Versão 1.zip para o Lixo.", "envie Versão 1.zip ao Lixo"),
             (#"Please copy "Rock and Roll.mp3" and notes.txt from Music to Backup."#, #"copy "Rock and Roll.mp3" and notes.txt from Music to Backup"#),
             ("Pode mover a, b e c de Estudos para Aulas?", "mova a, b e c de Estudos para Aulas"),
+            ("Pode copiar os últimos três arquivos de Aulas para Projetos?", "copie os últimos 3 arquivos de Aulas para Projetos"),
+            ("Please move the latest two files from Curso into Backup.", "move the last 2 files from Curso to Backup"),
             ("Please send old notes.csv to Trash.", "send old notes.csv to Trash"),
         ]
         func noModel(_ text: String) async throws -> FileCommand {
@@ -128,6 +130,9 @@ struct NaturalTransferSmoke {
             precondition(actual == expected, "Divergência: \(text)")
         }
         for text in [
+            "Não mova os últimos 2 arquivos para A.", "Move the last two files to Trash.",
+            "Delete the last 4 downloads.", "Copie os últimos 0 arquivos para X.",
+            "Mova os últimos 2 arquivos de A para X ou Y.", "Move the last 3 files to A and delete b.",
             "Não mova f.pdf para A.", "Please don't delete f.pdf.", "Apague f.pdf sem passar pelo Lixo.",
             "Move f.pdf from X from Y to A.", "Mova f.pdf de ../Documentos para A.", "Please move f.pdf to A or B.",
             "Rename a.txt to b.txt and trash c.txt.", "Delete a.txt, b.txt.", "Mova “p2 para A.",
@@ -299,7 +304,6 @@ struct NaturalTransferSmoke {
             ("Mande “Lista de compras.txt” pro lixo.", "Lista de compras.txt"),
         ]
         let rejected = [
-            "Mova os quatro arquivos baixados recentemente para Bolos.",
             "De Documentos, mova recibo.pdf para Finanças.",
             "Mova recibo.pdf.",
             "Mova esse arquivo para Bolos.",
@@ -322,6 +326,7 @@ struct NaturalTransferSmoke {
         ]
         // OPS-01 now preserves these explicit origins. Authorization belongs to the resolver.
         let explicit: [(String, FileCommand?)] = [
+            ("Mova os quatro arquivos baixados recentemente para Bolos.", try FileCommand(action: .move, selection: .recent(4), targetName: "Bolos")),
             ("Mova receita.pdf e bolo.txt para Bolos.", try FileCommand(action: .move, filenames: ["receita.pdf", "bolo.txt"], targetName: "Bolos")),
             ("Copie receita.pdf e bolo.txt para Bolos.", try FileCommand(action: .copy, filenames: ["receita.pdf", "bolo.txt"], targetName: "Bolos")),
             ("Copie notas.txt da pasta Documentos para Aulas.", try FileCommand(action: .copy, filename: "notas.txt", targetName: "Aulas", sourceName: "Documentos")),
@@ -350,7 +355,7 @@ struct NaturalTransferSmoke {
             ("Send rascunho.md to the Trash", try FileCommand(action: .trash, filename: "rascunho.md", targetName: "Lixo")),
             ("Could you move Nota antiga.txt to Trash?", try FileCommand(action: .trash, filename: "Nota antiga.txt", targetName: "Lixo")),
             ("Please delete agenda.ics.", try FileCommand(action: .trash, filename: "agenda.ics", targetName: "Lixo")),
-            ("Move the last 4 downloads to Recipes", nil),
+            ("Move the last 4 downloads to Recipes", try FileCommand(action: .move, selection: .recent(4), targetName: "Recipes")),
             ("Copy all PDFs from Downloads to Documents", nil),
             ("Please move receita.pdf from Desktop to Bolos.", try FileCommand(action: .move, filename: "receita.pdf", targetName: "Bolos", sourceName: "Desktop")),
             ("Rename a.txt to b.txt or c.txt.", nil),

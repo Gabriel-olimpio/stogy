@@ -112,6 +112,8 @@ Mostrar origem, destino real, quantidade e ação. Agrupar origem/destino quando
 
 Nos lotes de movimentação e cópia, mostrar a quantidade no título e no botão, os caminhos comuns e uma linha para cada arquivo, na ordem do pedido. Usar a mesma lista para exibir o resultado, com o total efetivo e o motivo ao lado de cada falha. Durante a escolha de candidatos, identificar o nome solicitado e sua posição na lista.
 
+Na seleção por recência, ordenar do mais recente ao mais antigo. Mostrar por arquivo a data usada e se ela corresponde à adição à pasta ou à modificação. Se houver menos itens que o pedido, destacar a diferença acima da lista, manter o aviso visível ao rolar e usar o total real no título e no botão, inclusive para um único arquivo. Sem arquivos elegíveis, informar a origem e oferecer edição sem botão de confirmação. Uma nova busca exige uma nova prévia.
+
 ### 3.3 Ambiguity — Esclarecimento
 
 Exibir pergunta curta e lista de opções reais (nome + caminho). Setas selecionam, Enter escolhe e volta ao planejamento; não executa. Se nada encontrado, explicar e oferecer editar/cadastrar pasta autorizada. Não inventar resultados ou selecionar destino ambíguo automaticamente.

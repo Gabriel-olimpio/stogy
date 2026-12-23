@@ -7,7 +7,7 @@ Stogy é um organizador de arquivos para macOS que fica na barra de menus. Abra 
 ## O que já funciona
 
 - **Busca por nome** nas pastas autorizadas e suas subpastas, com caminho completo para distinguir arquivos homônimos e opção de mostrar o resultado no Finder.
-- **Mover, copiar, renomear e enviar ao Lixo** um arquivo. Na versão em desenvolvimento, você também pode mover ou copiar uma lista de arquivos entre pastas autorizadas. As operações mostram uma prévia, revalidam o arquivo e preservam destinos ocupados.
+- **Mover, copiar, renomear e enviar ao Lixo** um arquivo. Na versão em desenvolvimento, você também pode mover ou copiar vários arquivos entre pastas autorizadas, indicando os nomes ou a quantidade de arquivos mais recentes. As operações mostram uma prévia, revalidam o arquivo e preservam destinos ocupados.
 - **Comandos escritos e ditado do macOS.** Pedidos em linguagem natural usam o Foundation Models da Apple quando disponível.
 - **Histórico local** das operações concluídas, com desfazer quando o registro e o estado dos arquivos permitem revalidar a ação.
 
@@ -97,7 +97,22 @@ Na versão em desenvolvimento, escreva os arquivos na ordem desejada, seguidos d
 
 O Stogy bloqueia a lista se faltar um arquivo, se duas referências selecionarem o mesmo caminho ou se houver conflito antes da execução. Ao confirmar, todos os itens são revalidados antes de começar. Depois o Stogy processa cada arquivo na ordem da prévia, verificando-o novamente. Um conflito surgido durante a execução preserva o destino ocupado e permite que os demais itens prossigam. Confira os resultados por arquivo. No histórico, cada sucesso tem seu próprio registro e pode ser desfeito separadamente quando houver dados para revalidar.
 
-O comando considera apenas os arquivos indicados diretamente na pasta de origem. Sem origem explícita, usa Downloads. Pedidos por quantidade, tipo ou data ficam para outras etapas.
+O comando considera apenas os arquivos indicados diretamente na pasta de origem. Sem origem explícita, usa Downloads.
+
+### Mover ou copiar os arquivos mais recentes
+
+Use **Enter** para revisar ou **⌥Enter** para interpretar o pedido pelas regras locais. Informe um número inteiro positivo em algarismos ou escreva de um a dez por extenso em português ou inglês.
+
+- `mova os últimos 4 arquivos baixados para Receitas`
+- `copie os três arquivos mais recentes de Faculdade para Projetos`
+- `move the last 4 downloads to Receitas`
+- `copy the two most recent files from Faculdade to Projetos`
+
+Sem origem indicada, a busca usa Downloads. Para outra origem, peça os arquivos mais recentes da pasta autorizada. O Stogy considera arquivos regulares visíveis diretamente nessa pasta. Ele ignora links simbólicos e não entra em subpastas.
+
+A prévia mostra a data usada em cada linha. O Stogy ordena pela **adição à pasta**, que pode diferir do horário do download. Quando essa informação falta, usa a **última modificação**. Em caso de empate, o nome em ordem crescente pelos bytes UTF-8 decide. Arquivos sem nenhuma dessas datas ficam fora da seleção por recência e continuam disponíveis por nome.
+
+Se houver menos arquivos que o pedido, confira o aviso e a quantidade real no botão. Se não houver nenhum elegível, o Stogy interrompe a revisão. Confirme pelo botão ou com **⌘Enter**. Arquivos que chegarem depois da prévia ficam de fora. Para atualizar a seleção, pressione **Esc** e revise o pedido novamente.
 
 ### Ditar ou escrever em linguagem natural
 

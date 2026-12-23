@@ -20,10 +20,25 @@ public struct FileCommand: Equatable, Sendable {
     public enum ParseError: Error, Equatable {
         case invalidSyntax
         case invalidName
+        case invalidCount
     }
 
     public let action: Action
-    public let filenames: [String]
+    public enum Selection: Equatable, Sendable {
+        case named([String])
+        case recent(Int)
+    }
+
+    public let selection: Selection
+    public var filenames: [String] {
+        if case .named(let names) = selection { return names }
+        return []
+    }
+    public var recentCount: Int? {
+        if case .recent(let count) = selection { return count }
+        return nil
+    }
+
     public var filename: String? { filenames.count == 1 ? filenames.first : nil }
     public let sourceName: String?
     public let targetName: String
@@ -81,6 +96,38 @@ public struct FileCommand: Equatable, Sendable {
     private static let delete = syntax(sourceEN)
     private static let excluir = syntax(sourcePT)
 
+    // Match the complete, unquoted file operand before interpreting individual names.
+    private static func recentLimit(_ operand: Substring, english: Bool) throws -> Int? {
+        let text = operand.folding(options: [.caseInsensitive, .diacriticInsensitive],
+                                   locale: Locale(identifier: "en_US_POSIX"))
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let number = #"(-?[a-z0-9]+)"#
+        let pattern: String
+        if english {
+            let rank = "(?:last|latest|newest|most recent)"
+            let items = "(?:downloads?|(?:downloaded )?files?)"
+            let suffix = "(?:(?:\(rank)|recent) \(items)|recently downloaded files?|files? downloaded recently)"
+            pattern = "^(?:the |these )?(?:\(rank) \(number) \(items)|\(number) \(suffix))$"
+        } else {
+            let items = "(?:downloads?|arquivos?(?: baixados?)?)(?: recentemente)?"
+            let suffix = "(?:ultimos? \(items)|(?:arquivos?|downloads?) (?:mais )?recentes?|arquivos? baixados? recentemente)"
+            pattern = "^(?:o |os |esses |estes )?(?:ultimos? \(number) \(items)|\(number) \(suffix))$"
+        }
+        let regex = try NSRegularExpression(pattern: pattern)
+        guard let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let range = Range(match.range(at: 1), in: text) ?? Range(match.range(at: 2), in: text) else {
+            return nil
+        }
+        let numbers = english
+            ? ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
+            : ["um", "dois", "tres", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez"]
+        let token = String(text[range])
+        guard let count = Int(token) ?? numbers.firstIndex(of: token).map({ $0 + 1 }), count > 0 else {
+            throw ParseError.invalidCount
+        }
+        return count
+    }
+
     public init(parsing input: String) throws {
         let command = input.trimmingCharacters(in: .whitespacesAndNewlines)
         let fullRange = NSRange(command.startIndex..<command.endIndex, in: command)
@@ -127,14 +174,16 @@ public struct FileCommand: Equatable, Sendable {
                   !(english && words.contains("from")) else {
                 throw ParseError.invalidSyntax
             }
-            if index == 1, Self.action(in: String(name)) != nil { throw ParseError.invalidSyntax }
+            if index == 1, Self.action(in: String(name)) != nil || words.contains(english ? "files" : "arquivos") {
+                throw ParseError.invalidSyntax
+            }
             if index == 1, !english, words.last == "de" { throw ParseError.invalidSyntax }
             if index == 3, words.contains("de") && !english && result.range(at: 2).length == 2 {
                 throw ParseError.invalidSyntax
             }
             if index == 1 || index == 3 {
                 let unsupportedSource = #"\b(?:(?:da|na)\s+pasta|permanent\p{L}*|forever|without|para\s+sempre|sem\s+usar)\b"#
-                let group = #"^(?:(?:the|os|as|a)\s+)?(?:last|latest|últim[oa]s?|all|every|tod[oa]s|folder|pasta|\d+\s+(?:downloads|files|arquivos|pdfs|images|imagens))(?=\s|$)"#
+                let group = #"^(?:(?:the|os|as|o|a|esses|estes|these)\s+)?(?:last|latest|newest|most recent|[uú]ltim[oa]s?|all|every|tod[oa]s|folder|pasta|\d+\s+(?:downloads|files|arquivos|pdfs|images|imagens))(?=\s|$)"#
                 let options: String.CompareOptions = [.regularExpression, .caseInsensitive]
                 if name.range(of: unsupportedSource, options: options) != nil
                     || (index == 1 && name.range(of: group, options: options) != nil)
@@ -154,6 +203,18 @@ public struct FileCommand: Equatable, Sendable {
         }
         // Split only the file operand. Quoted separators and folder names remain literal.
         let list = try nameAt(1)
+        if let limit = try Self.recentLimit(list, english: english) {
+            guard action == .move || action == .copy else { throw ParseError.invalidSyntax }
+            let source = result.range(at: 3).location == NSNotFound ? nil : try parseName(nameAt(3), index: 3)
+            if let source, list.range(of: #"\b(?:downloads?|baixados?|downloaded)\b"#,
+                                      options: [.caseInsensitive, .regularExpression]) != nil,
+               source.caseInsensitiveCompare("Downloads") != .orderedSame {
+                throw ParseError.invalidSyntax
+            }
+            let target = try parseName(nameAt(4), index: 4)
+            try self.init(action: action, selection: .recent(limit), targetName: target, sourceName: source)
+            return
+        }
         let conjunction = english ? "and" : "e"
         let separator = try NSRegularExpression(
             pattern: #""[^"]+"|“[^”]+”|( *, *(?:\#(conjunction) +)?| +\#(conjunction) +)"#,
@@ -192,13 +253,24 @@ public struct FileCommand: Equatable, Sendable {
     }
 
     public init(action: Action, filenames: [String], targetName: String, sourceName: String? = nil) throws {
-        guard !filenames.isEmpty, filenames.count == 1 || action == .move || action == .copy,
-              Set(filenames).count == filenames.count else { throw ParseError.invalidSyntax }
+        try self.init(action: action, selection: .named(filenames), targetName: targetName, sourceName: sourceName)
+    }
+
+    public init(action: Action, selection: Selection, targetName: String, sourceName: String? = nil) throws {
+        switch selection {
+        case .named(let names):
+            guard !names.isEmpty, names.count == 1 || action == .move || action == .copy,
+                  Set(names).count == names.count else { throw ParseError.invalidSyntax }
+            guard names.allSatisfy({ Self.isName($0[...]) }) else { throw ParseError.invalidName }
+        case .recent(let count):
+            guard count > 0 else { throw ParseError.invalidCount }
+            guard action == .move || action == .copy else { throw ParseError.invalidSyntax }
+        }
         if let sourceName, !Self.isName(sourceName[...]) { throw ParseError.invalidName }
-        guard filenames.allSatisfy({ Self.isName($0[...]) }), Self.isName(targetName[...]),
+        guard Self.isName(targetName[...]),
               action != .trash || targetName == "Lixo" else { throw ParseError.invalidName }
         self.action = action
-        self.filenames = filenames
+        self.selection = selection
         self.sourceName = sourceName
         self.targetName = targetName
     }

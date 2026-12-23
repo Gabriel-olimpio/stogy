@@ -89,6 +89,11 @@ final class FolderPicker: ObservableObject {
         case destinations([Download], [DestinationFolder], unavailable: Set<UUID>)
     }
 
+    struct RecentSelection {
+        let requested: Int
+        let files: [Download]
+    }
+
     enum TransferReview {
         case interpreting
         case interpretationFailed(String)
@@ -96,11 +101,11 @@ final class FolderPicker: ObservableObject {
         case choosingOrigin(FileCommand)
         case missingOrigin(String)
         case choosingSource(command: FileCommand, files: [Download], selected: [Download])
-        case choosingDestination(name: String, sources: [Download], action: FileCommand.Action)
+        case choosingDestination(command: FileCommand, sources: [Download])
         case missingDestination(String)
         case preparing
         case ready(ReviewedTransfer, sourceID: UUID?)
-        case batchReady([ReviewedTransfer], sourceID: UUID?)
+        case batchReady([ReviewedTransfer], sourceID: UUID?, recent: RecentSelection?)
         case checkingBatch
         case batchProgress(FileCommand.Action, processed: Int, total: Int)
         case batchCompleted([ReviewedTransfer], failures: [URL: String])
@@ -167,11 +172,13 @@ final class FolderPicker: ObservableObject {
         do {
             let command = try FileCommand(parsing: text)
             resolve(command)
+        } catch FileCommand.ParseError.invalidCount {
+            transferReview = .failed(NaturalTransferError.invalidCount.localizedDescription)
         } catch FileCommand.ParseError.invalidName {
             transferReview = .failed("Use o nome do arquivo e da pasta, sem caminhos.")
         } catch {
             let example = FileCommand.example(for: text) ?? FileCommand.Action.move.example
-            transferReview = .failed("Para mover ou copiar, separe os arquivos com vírgulas, “e” ou “and”. Use aspas em nomes com esses separadores.\n\(example)")
+            transferReview = .failed("Indique nomes ou uma quantidade de arquivos recentes. Use aspas nos nomes com separadores.\n\(example)")
         }
     }
 
@@ -230,7 +237,11 @@ final class FolderPicker: ObservableObject {
             let sourceRoot = try Self.openSource(id, directory: directory, bases: bases, downloads: downloadsAccess)
             defer { sourceRoot.stopAccessingSecurityScopedResource() }
             var selection = selectedFiles
-            if selection.count < command.filenames.count {
+            if let limit = command.recentCount {
+                let location = directory ?? sourceRoot
+                selection = try Download.recent(in: location, count: limit, sourceBaseID: id)
+                guard !selection.isEmpty else { throw CommandLookupError.noRecentFiles(location.lastPathComponent) }
+            } else if selection.count < command.filenames.count {
                 let location = directory ?? sourceRoot
                 let files = try Download.list(in: location, sourceBaseID: id)
                 for name in command.filenames.dropFirst(selection.count) {
@@ -282,10 +293,10 @@ final class FolderPicker: ObservableObject {
                 if destinations.isEmpty {
                     transferReview = .missingDestination(command.targetName)
                 } else if destinations.count == 1, let folder = destinations.first {
-                    prepareReview(files, in: folder, action: command.action)
+                    prepareReview(files, in: folder, action: command.action, recentCount: command.recentCount)
                 } else {
                     matches = destinations
-                    transferReview = .choosingDestination(name: command.targetName, sources: files, action: command.action)
+                    transferReview = .choosingDestination(command: command, sources: files)
                 }
             case .failure(let error):
                 transferReview = .failed(Self.transferMessage(for: error, action: command.action,
@@ -303,14 +314,15 @@ final class FolderPicker: ObservableObject {
         case .choosingSource(let command, let files, let selected):
             guard let file = files.first(where: { $0.url.path == highlighted }) else { return }
             resolve(command, selectedFiles: selected + [file])
-        case .choosingDestination(_, let source, let action):
+        case .choosingDestination(let command, let files):
             guard let folder = matches.first(where: { $0.id == highlighted }) else { return }
-            prepareReview(source, in: folder, action: action)
+            prepareReview(files, in: folder, action: command.action, recentCount: command.recentCount)
         default: return
         }
     }
 
     private enum CommandLookupError: Error {
+        case noRecentFiles(String)
         case missingFile(String, String)
         case duplicate(String)
         case sourceUnavailable
@@ -324,7 +336,7 @@ final class FolderPicker: ObservableObject {
     }
 
     private func prepareReview(
-        _ downloads: [Download], in folder: DestinationFolder, action: FileCommand.Action
+        _ downloads: [Download], in folder: DestinationFolder, action: FileCommand.Action, recentCount: Int? = nil
     ) {
         guard let download = downloads.first else { return }
         chosen = folder
@@ -367,9 +379,10 @@ final class FolderPicker: ObservableObject {
             guard !Task.isCancelled else { return }
             switch result {
             case .success(let plans):
-                transferReview = plans.count == 1
+                let recent = recentCount.map { RecentSelection(requested: $0, files: downloads) }
+                transferReview = plans.count == 1 && recent == nil
                     ? .ready(plans[0], sourceID: download.sourceBaseID)
-                    : .batchReady(plans, sourceID: download.sourceBaseID)
+                    : .batchReady(plans, sourceID: download.sourceBaseID, recent: recent)
             case .failure(let error):
                 transferReview = .failed(Self.transferMessage(for: error, action: action, fallback: "Não foi possível preparar a prévia."))
             }
@@ -384,7 +397,7 @@ final class FolderPicker: ObservableObject {
         case .ready(let plan, let id) where (plan.action == .trash) == destructive:
             plans = [plan]
             sourceID = id
-        case .batchReady(let batch, let id) where !destructive:
+        case .batchReady(let batch, let id, _) where !destructive:
             plans = batch
             sourceID = id
         default: return
@@ -451,6 +464,8 @@ final class FolderPicker: ObservableObject {
         switch error {
         case let failure as DownloadsAccess.Failure:
             failure.localizedDescription
+        case CommandLookupError.noRecentFiles(let name):
+            "Nenhum arquivo com data disponível diretamente em “\(name)”. Confira a origem ou indique os nomes."
         case CommandLookupError.missingFile(let file, let name):
             "Arquivo não encontrado em \(name): “\(file)”. Confira os arquivos diretamente nessa pasta."
         case CommandLookupError.duplicate(let name):

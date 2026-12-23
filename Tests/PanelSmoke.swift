@@ -144,6 +144,39 @@ struct PanelSmoke {
         guard case .ready(let plan, _) = picker.transferReview else { fatalError("Sem prévia") }
         precondition(plan.paths.source.path == newFile.path)
         press("\u{1b}", keyCode: 53, in: panel)
+        for invalid in ["mova os últimos 0 arquivos para Entregas", "move the last downloads to Recipes"] {
+            submit(invalid)
+            try await wait("Quantidade inválida") { if case .failed = picker.transferReview { return true }; return false }
+            guard case .failed(let message) = picker.transferReview, message.contains("maior que zero") else {
+                fatalError("Faltou informar como corrigir a quantidade")
+            }
+            press("\u{1b}", keyCode: 53, in: panel)
+        }
+        submit("copie os últimos 4 arquivos de Originais para Entregas")
+        try await wait("Quantidade menor que a pedida") { if case .batchReady = picker.transferReview { return true }; return false }
+        guard case .batchReady(let fewer, _, let details?) = picker.transferReview else { fatalError("Faltou a contagem") }
+        precondition(fewer.count == 1 && details.requested == 4 && details.files.map(\.name) == ["Nota.txt"])
+        precondition(fewer[0].action.batchTitle(fewer.count) == "Copiar 1 arquivo")
+        press("\r", keyCode: 36, in: panel)
+        guard case .batchReady = picker.transferReview else { fatalError("Enter confirmou a quantidade menor") }
+        press("\u{1b}", keyCode: 53, in: panel)
+        precondition(!files.fileExists(atPath: output.appending(path: "Nota.txt").path))
+        submit("Please move the latest 1 file from Originais to Física.", natural: true)
+        try await wait("Destino homônimo dos recentes") { if case .choosingDestination = picker.transferReview { return true }; return false }
+        precondition(picker.highlighted == nil)
+        press("\u{F701}", keyCode: 125, in: panel)
+        press("\r", keyCode: 36, in: panel)
+        try await wait("Prévia de arquivo recente após escolha") { if case .batchReady = picker.transferReview { return true }; return false }
+        guard case .batchReady(let single, _, let choice?) = picker.transferReview else { fatalError("Origem perdida") }
+        precondition(choice.requested == 1 && single[0].paths.source.path == newFile.path)
+        press("\u{1b}", keyCode: 53, in: panel)
+        submit("mova os últimos 4 arquivos baixados para Entregas")
+        try await wait("Downloads recentes") { if case .batchReady = picker.transferReview { return true }; return false }
+        guard case .batchReady(let received, _, let recent?) = picker.transferReview else { fatalError("Sem prévia de Downloads") }
+        precondition(recent.requested == 4 && received.count == 2)
+        precondition(received.allSatisfy { $0.paths.source.deletingLastPathComponent().path == downloads.path })
+        press("\u{1b}", keyCode: 53, in: panel)
+        print("OPS-02: recentes em Downloads, quantidade menor, singular, destino ambíguo, Enter e Esc OK.")
         submit("copie Nota.txt e Prova de Originais para Entregas")
         try await wait("Arquivo ausente no lote") { if case .failed = picker.transferReview { return true }; return false }
         press("\u{1b}", keyCode: 53, in: panel)
@@ -159,7 +192,7 @@ struct PanelSmoke {
             press("\u{F701}", keyCode: 125, in: panel)
             press("\r", keyCode: 36, in: panel)
             try await wait("Revisão do lote") { if case .batchReady = picker.transferReview { return true }; return false }
-            guard case .batchReady(let plans, _) = picker.transferReview else { fatalError("Sem prévia") }
+            guard case .batchReady(let plans, _, _) = picker.transferReview else { fatalError("Sem prévia") }
             precondition(plans.map { $0.paths.source.path } == [newFile.path, options[0].url.path])
             press("\r", keyCode: 36, in: panel)
             guard case .batchReady = picker.transferReview else { fatalError("Enter confirmou o lote") }
@@ -623,7 +656,7 @@ struct PanelSmoke {
 
         for text in ["mova p2.jpeg para “Físico Química", "mova p2.jpeg para Físico para Química",
                      "move p2.jpeg to A to B", "copy all PDFs from Downloads to Documents",
-                     "move the last 4 downloads to Recipes", "move p2.jpeg from Desktop from Docs to Compiladores"] {
+                     "move p2.jpeg from Desktop from Docs to Compiladores"] {
             submit(text)
             try await waitForReview()
             guard case .failed(let message) = picker.transferReview, message.contains("aspas") else {

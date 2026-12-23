@@ -170,8 +170,8 @@ import Testing
     }
 
     @Test(arguments: [
-        "copy all PDFs from Downloads to Documents", "move the last 4 downloads to Recipes",
-        "mova os últimos 4 downloads para Receitas", "copie todos os PDFs de Downloads para Documentos",
+        "copy all PDFs from Downloads to Documents", "move the last 0 downloads to Recipes",
+        "mova os últimos downloads para Receitas", "copie todos os PDFs de Downloads para Documentos",
         "move p2 to Recipes from Desktop", "move p2 from A from B to Recipes", "mova p2 de A de B para Receitas",
         "copy a from ../Documents to B", "mova a.txt de .. para B", "delete a from A or B",
         "mova a.txt de para Aulas", "apague a.txt de",
@@ -247,5 +247,48 @@ import Testing
     ])
     func rejectsUnsafeLists(_ input: String) {
         #expect(throws: FileCommand.ParseError.self) { try FileCommand(parsing: input) }
+    }
+
+    @Test(arguments: [
+        "mova os últimos 4 arquivos baixados para Receitas",
+        "mova os últimos 4 downloads para Receitas",
+        "mover os ultimos quatro arquivos baixados para a pasta Receitas",
+        "mova os quatro arquivos baixados recentemente para Receitas",
+        "mova os 4 últimos arquivos baixados recentemente para Receitas",
+        "mova esses 4 arquivos baixados recentemente para Receitas",
+        "move the last 4 downloads to Receitas",
+        "Move the four most recent files to Receitas",
+        "move the latest 4 files to Receitas"
+    ])
+    func recentSelectionIsSeparateFromLiteralNames(_ text: String) throws {
+        let command = try FileCommand(parsing: text)
+        #expect(command == (try FileCommand(action: .move, selection: .recent(4), targetName: "Receitas")))
+        #expect(command.filenames.isEmpty)
+        #expect(command.filename == nil)
+    }
+
+    @Test func recentSelectionPreservesTheFolders() throws {
+        let pt = try FileCommand(parsing: #"copie os 2 arquivos mais recentes da pasta "Curso de Swift" para “Arte e Cultura”"#)
+        let en = try FileCommand(parsing: #"copy the last two files from "Curso de Swift" to "Arte e Cultura""#)
+        #expect(pt == en)
+        #expect(pt.selection == .recent(2))
+        #expect(pt.sourceName == "Curso de Swift")
+        #expect(pt.targetName == "Arte e Cultura")
+        #expect(try FileCommand(parsing: "copie 1 arquivo mais recente de Estudos para A").selection == .recent(1))
+        #expect(try FileCommand(parsing: #"copy "the last 2 files" to A"#).selection == .named(["the last 2 files"]))
+    }
+
+    @Test(arguments: [
+        "move the last -2 files to A", "mova os últimos 0 arquivos para A",
+        "mova os últimos 999999999999999999999999 downloads para A",
+        "copy the latest 2 PDFs to A", "copie os 4 arquivos para A",
+        "mova os últimos 3 arquivos baixados de X para Y",
+        "mova os últimos 2 arquivos e a.txt para Y", "move the last 3 files to Trash",
+        "envie os últimos 2 arquivos ao Lixo", "delete the last two files",
+        "renomeie os últimos 4 arquivos para X", "copy the last 2 files from ../A to Y",
+        "copy the last 3 files to A or B", "mova os últimos 3 arquivos para A e apague B"
+    ])
+    func rejectsInvalidOrUnsafeRecentCommands(_ text: String) {
+        #expect(throws: FileCommand.ParseError.self) { try FileCommand(parsing: text) }
     }
 }

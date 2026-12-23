@@ -5,6 +5,7 @@ import StogyCore
 enum NaturalTransferError: LocalizedError {
     case unavailable
     case unsupportedRequest
+    case invalidCount
     case needsNames(FileCommand.Action)
     case unsupportedInput
 
@@ -12,8 +13,10 @@ enum NaturalTransferError: LocalizedError {
         switch self {
         case .unavailable:
             "O modelo local da Apple está indisponível. Use a busca ou um dos comandos dos exemplos."
+        case .invalidCount:
+            "Informe uma quantidade inteira maior que zero, como em “mova os últimos 4 arquivos para Receitas”."
         case .unsupportedRequest:
-            "Peça para mover, copiar, renomear ou enviar ao Lixo um único arquivo de uma pasta autorizada."
+            "Para mover ou copiar, indique nomes ou a quantidade de arquivos mais recentes. Renomeie ou envie ao Lixo um por vez."
         case .needsNames(.rename):
             "Informe parte do nome atual e o novo nome completo, com a extensão desejada."
         case .needsNames(.trash):
@@ -68,7 +71,8 @@ enum NaturalTransferInterpreter {
         return try await fallback(text)
     }
 
-    private static let unsupported = #"\b(?:não|nunca|not|never|don['’]t|do\s+not|permanent\p{L}*|definitiv\p{L}*|irrevers\p{L}*|para\s+sempre|de\s+vez|forever|esvazi(?:e|ar|ando)|empty|todos|todas|all|every|files|folders|arquivos|pastas|(?:last|latest|últimos|últimas)\s+\w+)\b"#
+    private static let unsupported = #"\b(?:não|nunca|not|never|don['’]t|do\s+not|permanent\p{L}*|definitiv\p{L}*|irrevers\p{L}*|para\s+sempre|de\s+vez|forever|esvazi(?:e|ar|ando)|empty|todos|todas|all|every|folders|pastas)\b"#
+    private static let group = #"\b(?:files|arquivos|[uú]ltim[oa]s?|last|latest|newest|recentes?|recentemente|recent|recently|\d+\s+downloads?)\b"#
     private static let otherSource = #"\b(?:from|da\s+pasta)\s+(?!(?:(?:the|de)\s+)?["“]?downloads\b)\S"#
 
     // Only an unknown phrasing may fall back to the model. Never retry an unsafe request.
@@ -76,9 +80,10 @@ enum NaturalTransferInterpreter {
         let options: String.CompareOptions = [.regularExpression, .caseInsensitive]
         let quoted = #""[^"]+"|“[^”]+”"#
         let instruction = text.replacingOccurrences(of: quoted, with: "ITEM", options: .regularExpression)
+        let requiresRecent = instruction.range(of: group, options: options) != nil
         let blocked = [
             unsupported,
-            #"["“”;]|\b(?:nao|without|sem|esvazi\p{L}*|últim[oa]s|last|latest)\b"#,
+            #"["“”;]|\b(?:nao|without|sem|esvazi\p{L}*)\b"#,
             #"\b(?:esse|este|aquele)\s+arquivo\b|\b(?:this|that)\s+(?:file|one)\b"#,
             #"\b(?:trash|delete|send|move|copy)\s+(?:the\s+)?folder\b|\b(?:apague|exclua|envie|mova|copie)\s+(?:a|uma|essa)\s+pasta\b"#,
             #"^de\s+(?!downloads\b|o\s+nome\s+)\S|\b(?:delete|trash|rename)\b.*\bin\s+(?!downloads\b)"#,
@@ -149,9 +154,15 @@ enum NaturalTransferInterpreter {
                 }
                 body = verb + " " + operands
             }
-            guard let command = try? FileCommand(parsing: body) else {
+            let command: FileCommand
+            do {
+                command = try FileCommand(parsing: body)
+            } catch FileCommand.ParseError.invalidCount {
+                throw NaturalTransferError.invalidCount
+            } catch {
                 throw NaturalTransferError.unsupportedRequest
             }
+            if requiresRecent && command.recentCount == nil { throw NaturalTransferError.unsupportedRequest }
             // Only deterministic rules may form a list. Never reduce it to one model-selected file.
             guard let filename = command.filename else {
                 guard command.action == action, action == .move || action == .copy,
@@ -166,7 +177,7 @@ enum NaturalTransferInterpreter {
         // Never let a model that cannot bind a source silently drop one.
         let remaining = body.replacingOccurrences(of: quoted, with: "ITEM", options: .regularExpression)
         let withoutLead = remaining.replacingOccurrences(of: #"^na pasta [^,]+,\s+"#, with: "", options: options)
-        if withoutLead.range(of: #",|\b(?:and|e)\b|\b(?:from|da\s+pasta|de)\s+"#, options: options) != nil {
+        if requiresRecent || withoutLead.range(of: #",|\b(?:and|e)\b|\b(?:from|da\s+pasta|de)\s+"#, options: options) != nil {
             throw NaturalTransferError.unsupportedRequest
         }
         return nil
@@ -281,6 +292,7 @@ enum NaturalTransferInterpreter {
             throw NaturalTransferError.needsNames(action)
         }
         if instruction.range(of: unsupported, options: options) != nil
+            || instruction.range(of: group, options: options) != nil
             || (sourceName == nil && instruction.range(of: otherSource, options: options) != nil)
             || instruction.range(of: #"\b(?:and|e|then|depois)\b"#, options: options) != nil {
             throw NaturalTransferError.unsupportedRequest
