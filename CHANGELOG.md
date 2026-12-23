@@ -2,6 +2,8 @@
 
 ## Em desenvolvimento
 
+- **Todos os arquivos de uma pasta** para mover ou copiar em português e inglês. A prévia mostra apenas os arquivos visíveis diretamente na origem. Subpastas, links simbólicos e arquivos que chegarem depois da prévia ficam de fora.
+
 - **Seleção por quantidade e recência** para mover ou copiar arquivos de Downloads e de outras pastas autorizadas. A prévia identifica a data usada por arquivo, avisa quando há menos itens que o pedido e mantém a seleção até a confirmação.
 
 - **Listas explícitas para mover e copiar** em português e inglês. A prévia reúne todos os arquivos e a confirmação revalida a seleção inteira antes de começar. O resultado identifica falhas por arquivo e o histórico registra cada sucesso para desfazer individualmente.

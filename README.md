@@ -7,7 +7,7 @@ Stogy é um organizador de arquivos para macOS que fica na barra de menus. Abra 
 ## O que já funciona
 
 - **Busca por nome** nas pastas autorizadas e suas subpastas, com caminho completo para distinguir arquivos homônimos e opção de mostrar o resultado no Finder.
-- **Mover, copiar, renomear e enviar ao Lixo** um arquivo. Na versão em desenvolvimento, você também pode mover ou copiar vários arquivos entre pastas autorizadas, indicando os nomes ou a quantidade de arquivos mais recentes. As operações mostram uma prévia, revalidam o arquivo e preservam destinos ocupados.
+- **Mover, copiar, renomear e enviar ao Lixo** um arquivo. Na versão em desenvolvimento, você também pode mover ou copiar vários arquivos entre pastas autorizadas, indicando os nomes, pedindo os mais recentes por quantidade ou selecionando todos os arquivos visíveis diretamente na origem. As operações mostram uma prévia, revalidam o arquivo e preservam destinos ocupados.
 - **Comandos escritos e ditado do macOS.** Pedidos em linguagem natural usam o Foundation Models da Apple quando disponível.
 - **Histórico local** das operações concluídas, com desfazer quando o registro e o estado dos arquivos permitem revalidar a ação.
 
@@ -113,6 +113,16 @@ Sem origem indicada, a busca usa Downloads. Para outra origem, peça os arquivos
 A prévia mostra a data usada em cada linha. O Stogy ordena pela **adição à pasta**, que pode diferir do horário do download. Quando essa informação falta, usa a **última modificação**. Em caso de empate, o nome em ordem crescente pelos bytes UTF-8 decide. Arquivos sem nenhuma dessas datas ficam fora da seleção por recência e continuam disponíveis por nome.
 
 Se houver menos arquivos que o pedido, confira o aviso e a quantidade real no botão. Se não houver nenhum elegível, o Stogy interrompe a revisão. Confirme pelo botão ou com **⌘Enter**. Arquivos que chegarem depois da prévia ficam de fora. Para atualizar a seleção, pressione **Esc** e revise o pedido novamente.
+
+### Mover ou copiar todos os arquivos de uma pasta
+
+- `mova todos os arquivos da pasta Faculdade para Projetos`
+- `copie todos os arquivos de "Curso de Swift" para Backup`
+- `copy all files from Faculdade to Backup`
+
+**Enter** e **⌥Enter** reconhecem esses pedidos localmente. Só entram arquivos regulares visíveis diretamente na origem, mesmo sem data disponível. Subpastas, arquivos ocultos e links simbólicos ficam de fora. Sem origem indicada, o Stogy usa a pasta Downloads se ela estiver autorizada. Para selecionar um arquivo chamado literalmente `todos os arquivos`, use aspas.
+
+Confira a quantidade, os caminhos e cada nome na prévia. Se a origem estiver vazia ou só contiver itens excluídos da seleção, o Stogy informa a pasta e não oferece confirmação. **Enter** sozinho não transfere arquivos. Use o botão com a quantidade ou **⌘Enter** para confirmar. Para incluir arquivos que chegaram depois, volte com **Esc** e faça uma nova prévia.
 
 ### Ditar ou escrever em linguagem natural
 

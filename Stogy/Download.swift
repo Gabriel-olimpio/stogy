@@ -93,7 +93,7 @@ struct Download: Identifiable, Sendable {
         return query.isEmpty || name.localizedStandardContains(query)
     }
 
-    static func list(in directory: URL, sourceBaseID: UUID? = nil) throws -> [Download] {
+    static func list(in directory: URL, sourceBaseID: UUID? = nil, requireComplete: Bool = false) throws -> [Download] {
         let files = FileManager.default
         let keys: Set<URLResourceKey> = [
             .isRegularFileKey, .isSymbolicLinkKey, .addedToDirectoryDateKey, .contentModificationDateKey
@@ -103,8 +103,13 @@ struct Download: Identifiable, Sendable {
         )
         return try urls.compactMap { url -> Download? in
             try Task.checkCancellation()
+            // A request for all files must not silently omit an unreadable item.
             guard let values = try? url.resourceValues(forKeys: keys),
-                  values.isRegularFile == true, values.isSymbolicLink == false else { return nil }
+                  let regular = values.isRegularFile, let link = values.isSymbolicLink else {
+                if requireComplete { throw CocoaError(.fileReadUnknown) }
+                return nil
+            }
+            guard regular, !link else { return nil }
             return Download(url: url, addedAt: values.addedToDirectoryDate, modifiedAt: values.contentModificationDate, sourceBaseID: sourceBaseID)
         }.sorted(by: newestFirst)
     }

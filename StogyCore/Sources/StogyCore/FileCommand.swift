@@ -27,6 +27,7 @@ public struct FileCommand: Equatable, Sendable {
     public enum Selection: Equatable, Sendable {
         case named([String])
         case recent(Int)
+        case allDirectFiles
     }
 
     public let selection: Selection
@@ -97,10 +98,12 @@ public struct FileCommand: Equatable, Sendable {
     private static let excluir = syntax(sourcePT)
 
     // Match the complete, unquoted file operand before interpreting individual names.
-    private static func recentLimit(_ operand: Substring, english: Bool) throws -> Int? {
+    private static func groupSelection(_ operand: Substring, english: Bool) throws -> Selection? {
         let text = operand.folding(options: [.caseInsensitive, .diacriticInsensitive],
                                    locale: Locale(identifier: "en_US_POSIX"))
             .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let all = english ? ["all files", "all the files"] : ["todos os arquivos", "todos arquivos"]
+        if all.contains(text) { return .allDirectFiles }
         let number = #"(-?[a-z0-9]+)"#
         let pattern: String
         if english {
@@ -125,7 +128,7 @@ public struct FileCommand: Equatable, Sendable {
         guard let count = Int(token) ?? numbers.firstIndex(of: token).map({ $0 + 1 }), count > 0 else {
             throw ParseError.invalidCount
         }
-        return count
+        return .recent(count)
     }
 
     public init(parsing input: String) throws {
@@ -203,7 +206,7 @@ public struct FileCommand: Equatable, Sendable {
         }
         // Split only the file operand. Quoted separators and folder names remain literal.
         let list = try nameAt(1)
-        if let limit = try Self.recentLimit(list, english: english) {
+        if let group = try Self.groupSelection(list, english: english) {
             guard action == .move || action == .copy else { throw ParseError.invalidSyntax }
             let source = result.range(at: 3).location == NSNotFound ? nil : try parseName(nameAt(3), index: 3)
             if let source, list.range(of: #"\b(?:downloads?|baixados?|downloaded)\b"#,
@@ -212,7 +215,18 @@ public struct FileCommand: Equatable, Sendable {
                 throw ParseError.invalidSyntax
             }
             let target = try parseName(nameAt(4), index: 4)
-            try self.init(action: action, selection: .recent(limit), targetName: target, sourceName: source)
+            if group == .allDirectFiles {
+                // Reject scope modifiers instead of treating them as part of an unquoted folder name.
+                let modifiers = #"\b(?:subpastas?|subfolders?|subdirectories|recursiv\p{L}*|incluindo|including|exceto|except|menos|without|sem|lixo|lixeira|trash)\b"#
+                for index in [3, 4] where result.range(at: index).location != NSNotFound {
+                    let folder = try nameAt(index)
+                    if folder.first != "\"", folder.first != "“",
+                       folder.range(of: modifiers, options: [.regularExpression, .caseInsensitive]) != nil {
+                        throw ParseError.invalidSyntax
+                    }
+                }
+            }
+            try self.init(action: action, selection: group, targetName: target, sourceName: source)
             return
         }
         let conjunction = english ? "and" : "e"
@@ -264,6 +278,8 @@ public struct FileCommand: Equatable, Sendable {
             guard names.allSatisfy({ Self.isName($0[...]) }) else { throw ParseError.invalidName }
         case .recent(let count):
             guard count > 0 else { throw ParseError.invalidCount }
+            fallthrough
+        case .allDirectFiles:
             guard action == .move || action == .copy else { throw ParseError.invalidSyntax }
         }
         if let sourceName, !Self.isName(sourceName[...]) { throw ParseError.invalidName }

@@ -114,6 +114,8 @@ Nos lotes de movimentação e cópia, mostrar a quantidade no título e no botã
 
 Na seleção por recência, ordenar do mais recente ao mais antigo. Mostrar por arquivo a data usada e se ela corresponde à adição à pasta ou à modificação. Se houver menos itens que o pedido, destacar a diferença acima da lista, manter o aviso visível ao rolar e usar o total real no título e no botão, inclusive para um único arquivo. Sem arquivos elegíveis, informar a origem e oferecer edição sem botão de confirmação. Uma nova busca exige uma nova prévia.
 
+Ao pedir todos os arquivos, manter uma indicação de escopo acima da lista rolável, inclusive quando houver apenas um arquivo. Explicar que a seleção inclui somente arquivos visíveis diretamente na pasta e ignora subpastas e links simbólicos. Sem itens elegíveis, identificar a origem e permitir editar o comando, sem confirmação. Ao confirmar, usar somente a lista revisada.
+
 ### 3.3 Ambiguity — Esclarecimento
 
 Exibir pergunta curta e lista de opções reais (nome + caminho). Setas selecionam, Enter escolhe e volta ao planejamento; não executa. Se nada encontrado, explicar e oferecer editar/cadastrar pasta autorizada. Não inventar resultados ou selecionar destino ambíguo automaticamente.

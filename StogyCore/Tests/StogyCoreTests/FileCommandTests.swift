@@ -267,6 +267,40 @@ import Testing
         #expect(command.filename == nil)
     }
 
+    @Test func allDirectFilesPreserveFoldersAndAction() throws {
+        let pt = try FileCommand(parsing: #"copie TODOS os arquivos da pasta "Curso de Swift" para a pasta “Arte e Cultura”"#)
+        let en = try FileCommand(parsing: #"copy all the files from the folder "Curso de Swift" to “Arte e Cultura”"#)
+        #expect(pt == en)
+        #expect(pt.action == .copy && pt.selection == .allDirectFiles)
+        #expect(pt.sourceName == "Curso de Swift" && pt.targetName == "Arte e Cultura")
+        let implicit = try FileCommand(parsing: "mova todos os arquivos para Projetos")
+        #expect(implicit == (try FileCommand(action: .move, selection: .allDirectFiles, targetName: "Projetos")))
+        #expect(try FileCommand(parsing: "move all files from A to B").selection == .allDirectFiles)
+        #expect(try FileCommand(parsing: #"mova "todos os arquivos" para A"#).filename == "todos os arquivos")
+        #expect(try FileCommand(parsing: "copy “all files” to B").filename == "all files")
+        #expect(try FileCommand(parsing: #"copy all files from "Sem título" to B"#).sourceName == "Sem título")
+    }
+
+    @Test(arguments: [
+        "rename all files from A to B", "envie todos os arquivos da pasta A ao Lixo",
+        "move all files from A to Trash", "mova todos os arquivos de A para a Lixeira",
+        "copy all files from A including subfolders to B", "mova todos os arquivos de A para B recursivamente",
+        "copie todos os arquivos da pasta A exceto b.txt para C", "copy all files except a.txt to B",
+        "mova todos os arquivos e teste.txt para X", "copy all files from ../A to B",
+        "copie todos os arquivos de A para B ou C", "move all PDFs from A to B"
+    ])
+    func rejectsUnsafeAllFilesRequests(_ text: String) {
+        #expect(throws: FileCommand.ParseError.self) { try FileCommand(parsing: text) }
+    }
+
+    @Test func allDirectFilesAreOnlyForTransfers() {
+        for action in [FileCommand.Action.rename, .trash] {
+            #expect(throws: FileCommand.ParseError.self) {
+                try FileCommand(action: action, selection: .allDirectFiles, targetName: "Lixo")
+            }
+        }
+    }
+
     @Test func recentSelectionPreservesTheFolders() throws {
         let pt = try FileCommand(parsing: #"copie os 2 arquivos mais recentes da pasta "Curso de Swift" para “Arte e Cultura”"#)
         let en = try FileCommand(parsing: #"copy the last two files from "Curso de Swift" to "Arte e Cultura""#)

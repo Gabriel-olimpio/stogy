@@ -179,6 +179,15 @@ Em **⌥Enter**, o interpretador reconhece verbos, expressões de cortesia e con
 - O painel passou pelos dois ciclos de foco, Esc, Enter, quantidade insuficiente e escolha de destino homônimo. Após melhorar o erro de quantidade, uma asserção ainda esperava uma dica sobre aspas. A verificação passou a exigir a orientação de quantidade para zero e ausência do número. A repetição completa do painel passou. O teste de histórico cobriu origem vazia, conflito após prévia, chegada de um terceiro arquivo sem alterar os dois revisados, desfazer individual e cópia de quatro arquivos quando foram pedidos oito.
 - O próximo incremento proposto para OPS-02 é selecionar todos os arquivos regulares diretamente na origem. Filtros por tipo e operações em lote de renomeação ou Lixo ficam em incrementos próprios.
 
+### OPS-02 · Todos os arquivos diretamente na origem
+
+- Enter e ⌥Enter reconhecem pedidos de movimentação e cópia em português e inglês. O comando `mova todos os arquivos da pasta Faculdade para Projetos` usa a pasta autorizada indicada. Sem origem, vale a autorização de Downloads. Nomes entre aspas continuam literais.
+- A seleção usa a [listagem direta do FileManager](https://developer.apple.com/documentation/foundation/filemanager/contentsofdirectory%28at%3Aincludingpropertiesforkeys%3Aoptions%3A%29). A localização de pastas autorizadas por nome continua independente. Só entram arquivos regulares visíveis da origem escolhida, inclusive sem data. A prévia informa o escopo, os caminhos, a quantidade e os nomes. A confirmação revalida os itens exibidos sem incluir chegadas posteriores.
+- Validação no Mac com dados fictícios em pastas temporárias e Lixo simulado. Build Debug aprovado com App Sandbox e bookmarks na assinatura. Passaram 95 testes do StogyCore em seis suítes e as seis integrações do README em executáveis de teste separados. Regras locais com 57/57 casos em português e 23/23 em inglês, além dos exemplos novos fora do conjunto de comparação. Três frases reservadas ao modelo. Sem avaliar o modelo real ou o microfone.
+- PanelSmoke verificou origem e destino homônimos, origem padrão, singular, Enter protegido e Esc. OperationHistorySmoke verificou pasta sem arquivos elegíveis, subpasta com conteúdo, oculto, link simbólico, arquivo sem extensão, colisão após a prévia, cópia de dois arquivos, desfazer individual e movimentação de três depois de renovar a prévia.
+- Para validar manualmente, crie duas pastas de teste, autorize ambas e coloque dois arquivos fictícios na origem e um terceiro numa subpasta. Confira os dois nomes na prévia, cancele e repita. Crie outro arquivo direto antes de confirmar a cópia. Só os dois da prévia devem aparecer no destino.
+- O próximo incremento proposto para OPS-02 é a seleção por tipo de arquivo. Renomear e enviar ao Lixo continuam restritos a um arquivo por vez.
+
 ### Checklist para lançar a v1.0 no GitHub
 
 - [ ] Ajustar a versão do app para `1.0.0` e identificar o commit exato usado para gerar o binário validado.

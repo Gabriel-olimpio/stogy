@@ -119,6 +119,8 @@ struct NaturalTransferSmoke {
             ("Pode mover a, b e c de Estudos para Aulas?", "mova a, b e c de Estudos para Aulas"),
             ("Pode copiar os últimos três arquivos de Aulas para Projetos?", "copie os últimos 3 arquivos de Aulas para Projetos"),
             ("Please move the latest two files from Curso into Backup.", "move the last 2 files from Curso to Backup"),
+            ("Pode mover todos os arquivos da pasta Aulas para Projetos?", "mova todos os arquivos de Aulas para Projetos"),
+            ("Please copy all files from My Exams into Backup.", "copy all files from My Exams to Backup"),
             ("Please send old notes.csv to Trash.", "send old notes.csv to Trash"),
         ]
         func noModel(_ text: String) async throws -> FileCommand {
@@ -130,6 +132,10 @@ struct NaturalTransferSmoke {
             precondition(actual == expected, "Divergência: \(text)")
         }
         for text in [
+            "Please copy the file all files to A.", "Mova o arquivo todos os arquivos para A.",
+            "Não mova todos os arquivos para A.", "Delete all files from A.", "Move all files from A to Trash.",
+            "Mova todos os arquivos de A e suas subpastas para B.", "Copy all files except a.pdf to Y.",
+            "Organize all files from School.", "Mova todos os PDFs da pasta A para B.",
             "Não mova os últimos 2 arquivos para A.", "Move the last two files to Trash.",
             "Delete the last 4 downloads.", "Copie os últimos 0 arquivos para X.",
             "Mova os últimos 2 arquivos de A para X ou Y.", "Move the last 3 files to A and delete b.",

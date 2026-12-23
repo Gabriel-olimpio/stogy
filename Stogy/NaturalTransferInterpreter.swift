@@ -16,7 +16,7 @@ enum NaturalTransferError: LocalizedError {
         case .invalidCount:
             "Informe uma quantidade inteira maior que zero, como em “mova os últimos 4 arquivos para Receitas”."
         case .unsupportedRequest:
-            "Para mover ou copiar, indique nomes ou a quantidade de arquivos mais recentes. Renomeie ou envie ao Lixo um por vez."
+            "Para mover ou copiar, indique nomes, uma quantidade de arquivos recentes ou “todos os arquivos”. Renomeie ou envie ao Lixo um por vez."
         case .needsNames(.rename):
             "Informe parte do nome atual e o novo nome completo, com a extensão desejada."
         case .needsNames(.trash):
@@ -80,7 +80,11 @@ enum NaturalTransferInterpreter {
         let options: String.CompareOptions = [.regularExpression, .caseInsensitive]
         let quoted = #""[^"]+"|“[^”]+”"#
         let instruction = text.replacingOccurrences(of: quoted, with: "ITEM", options: .regularExpression)
-        let requiresRecent = instruction.range(of: group, options: options) != nil
+        let requiresGroup = instruction.range(of: group, options: options) != nil
+        // Allow the exact group phrase only through a matching local command.
+        let withoutAllFiles = instruction.replacingOccurrences(
+            of: #"\b(?:todos\s+(?:os\s+)?arquivos|all\s+(?:the\s+)?files)\b"#, with: "GROUP", options: options
+        )
         let blocked = [
             unsupported,
             #"["“”;]|\b(?:nao|without|sem|esvazi\p{L}*)\b"#,
@@ -89,7 +93,7 @@ enum NaturalTransferInterpreter {
             #"^de\s+(?!downloads\b|o\s+nome\s+)\S|\b(?:delete|trash|rename)\b.*\bin\s+(?!downloads\b)"#,
             #"\b(?:depois|then|ou|or)\b"#,
         ]
-        guard !blocked.contains(where: { instruction.range(of: $0, options: options) != nil }) else {
+        guard !blocked.contains(where: { withoutAllFiles.range(of: $0, options: options) != nil }) else {
             throw NaturalTransferError.unsupportedRequest
         }
 
@@ -162,7 +166,13 @@ enum NaturalTransferInterpreter {
             } catch {
                 throw NaturalTransferError.unsupportedRequest
             }
-            if requiresRecent && command.recentCount == nil { throw NaturalTransferError.unsupportedRequest }
+            if withoutAllFiles != instruction {
+                guard command.selection == .allDirectFiles,
+                      instruction.range(of: #"\b(?:o arquivo|the file)\b"#, options: options) == nil
+                else { throw NaturalTransferError.unsupportedRequest }
+            } else if requiresGroup && command.recentCount == nil {
+                throw NaturalTransferError.unsupportedRequest
+            }
             // Only deterministic rules may form a list. Never reduce it to one model-selected file.
             guard let filename = command.filename else {
                 guard command.action == action, action == .move || action == .copy,
@@ -177,7 +187,7 @@ enum NaturalTransferInterpreter {
         // Never let a model that cannot bind a source silently drop one.
         let remaining = body.replacingOccurrences(of: quoted, with: "ITEM", options: .regularExpression)
         let withoutLead = remaining.replacingOccurrences(of: #"^na pasta [^,]+,\s+"#, with: "", options: options)
-        if requiresRecent || withoutLead.range(of: #",|\b(?:and|e)\b|\b(?:from|da\s+pasta|de)\s+"#, options: options) != nil {
+        if requiresGroup || withoutLead.range(of: #",|\b(?:and|e)\b|\b(?:from|da\s+pasta|de)\s+"#, options: options) != nil {
             throw NaturalTransferError.unsupportedRequest
         }
         return nil

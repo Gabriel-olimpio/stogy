@@ -94,6 +94,12 @@ final class FolderPicker: ObservableObject {
         let files: [Download]
     }
 
+    enum BatchSelection {
+        case named
+        case recent(RecentSelection)
+        case allDirectFiles
+    }
+
     enum TransferReview {
         case interpreting
         case interpretationFailed(String)
@@ -105,7 +111,7 @@ final class FolderPicker: ObservableObject {
         case missingDestination(String)
         case preparing
         case ready(ReviewedTransfer, sourceID: UUID?)
-        case batchReady([ReviewedTransfer], sourceID: UUID?, recent: RecentSelection?)
+        case batchReady([ReviewedTransfer], sourceID: UUID?, selection: BatchSelection)
         case checkingBatch
         case batchProgress(FileCommand.Action, processed: Int, total: Int)
         case batchCompleted([ReviewedTransfer], failures: [URL: String])
@@ -178,7 +184,7 @@ final class FolderPicker: ObservableObject {
             transferReview = .failed("Use o nome do arquivo e da pasta, sem caminhos.")
         } catch {
             let example = FileCommand.example(for: text) ?? FileCommand.Action.move.example
-            transferReview = .failed("Indique nomes ou uma quantidade de arquivos recentes. Use aspas nos nomes com separadores.\n\(example)")
+            transferReview = .failed("Use aspas nos nomes com separadores. Para mover ou copiar, tente “os últimos 2 arquivos” ou “todos os arquivos”.\n\(example)")
         }
     }
 
@@ -237,14 +243,18 @@ final class FolderPicker: ObservableObject {
             let sourceRoot = try Self.openSource(id, directory: directory, bases: bases, downloads: downloadsAccess)
             defer { sourceRoot.stopAccessingSecurityScopedResource() }
             var selection = selectedFiles
-            if let limit = command.recentCount {
-                let location = directory ?? sourceRoot
+            let location = directory ?? sourceRoot
+            switch command.selection {
+            case .allDirectFiles:
+                selection = try Download.list(in: location, sourceBaseID: id, requireComplete: true)
+                guard !selection.isEmpty else { throw CommandLookupError.noDirectFiles(location.lastPathComponent) }
+            case .recent(let limit):
                 selection = try Download.recent(in: location, count: limit, sourceBaseID: id)
                 guard !selection.isEmpty else { throw CommandLookupError.noRecentFiles(location.lastPathComponent) }
-            } else if selection.count < command.filenames.count {
-                let location = directory ?? sourceRoot
+            case .named(let names):
+                guard selection.count < names.count else { break }
                 let files = try Download.list(in: location, sourceBaseID: id)
-                for name in command.filenames.dropFirst(selection.count) {
+                for name in names.dropFirst(selection.count) {
                     try Task.checkCancellation()
                     switch matchSourceFile(name, in: files, by: \.name) {
                     case .missing: throw CommandLookupError.missingFile(name, location.lastPathComponent)
@@ -293,7 +303,7 @@ final class FolderPicker: ObservableObject {
                 if destinations.isEmpty {
                     transferReview = .missingDestination(command.targetName)
                 } else if destinations.count == 1, let folder = destinations.first {
-                    prepareReview(files, in: folder, action: command.action, recentCount: command.recentCount)
+                    prepareReview(files, in: folder, action: command.action, selection: command.selection)
                 } else {
                     matches = destinations
                     transferReview = .choosingDestination(command: command, sources: files)
@@ -316,12 +326,13 @@ final class FolderPicker: ObservableObject {
             resolve(command, selectedFiles: selected + [file])
         case .choosingDestination(let command, let files):
             guard let folder = matches.first(where: { $0.id == highlighted }) else { return }
-            prepareReview(files, in: folder, action: command.action, recentCount: command.recentCount)
+            prepareReview(files, in: folder, action: command.action, selection: command.selection)
         default: return
         }
     }
 
     private enum CommandLookupError: Error {
+        case noDirectFiles(String)
         case noRecentFiles(String)
         case missingFile(String, String)
         case duplicate(String)
@@ -336,7 +347,7 @@ final class FolderPicker: ObservableObject {
     }
 
     private func prepareReview(
-        _ downloads: [Download], in folder: DestinationFolder, action: FileCommand.Action, recentCount: Int? = nil
+        _ downloads: [Download], in folder: DestinationFolder, action: FileCommand.Action, selection: FileCommand.Selection? = nil
     ) {
         guard let download = downloads.first else { return }
         chosen = folder
@@ -379,10 +390,20 @@ final class FolderPicker: ObservableObject {
             guard !Task.isCancelled else { return }
             switch result {
             case .success(let plans):
-                let recent = recentCount.map { RecentSelection(requested: $0, files: downloads) }
-                transferReview = plans.count == 1 && recent == nil
-                    ? .ready(plans[0], sourceID: download.sourceBaseID)
-                    : .batchReady(plans, sourceID: download.sourceBaseID, recent: recent)
+                let scope: BatchSelection
+                switch selection {
+                case .recent(let count):
+                    scope = .recent(RecentSelection(requested: count, files: downloads))
+                case .allDirectFiles:
+                    scope = .allDirectFiles
+                case .named, nil:
+                    guard plans.count > 1 else {
+                        transferReview = .ready(plans[0], sourceID: download.sourceBaseID)
+                        return
+                    }
+                    scope = .named
+                }
+                transferReview = .batchReady(plans, sourceID: download.sourceBaseID, selection: scope)
             case .failure(let error):
                 transferReview = .failed(Self.transferMessage(for: error, action: action, fallback: "Não foi possível preparar a prévia."))
             }
@@ -464,6 +485,8 @@ final class FolderPicker: ObservableObject {
         switch error {
         case let failure as DownloadsAccess.Failure:
             failure.localizedDescription
+        case CommandLookupError.noDirectFiles(let name):
+            "Nenhum arquivo visível diretamente em “\(name)”. Subpastas e links simbólicos ficam de fora."
         case CommandLookupError.noRecentFiles(let name):
             "Nenhum arquivo com data disponível diretamente em “\(name)”. Confira a origem ou indique os nomes."
         case CommandLookupError.missingFile(let file, let name):

@@ -143,10 +143,10 @@ extension FileCommand.Action {
 struct BatchTransferView: View {
     let plans: [FolderPicker.ReviewedTransfer]
     var failures: [URL: String]? = nil
-    var recent: FolderPicker.RecentSelection? = nil
+    var selection: FolderPicker.BatchSelection = .named
 
     private func recencyDetail(_ index: Int) -> String? {
-        guard let recent else { return nil }
+        guard case .recent(let recent) = selection else { return nil }
         let file = recent.files[index]
         let label = file.usesModificationDate ? "Modificação" : "Adição à pasta"
         return label + " · " + file.date.formatted(date: .abbreviated, time: .standard)
@@ -169,7 +169,13 @@ struct BatchTransferView: View {
                         .font(.system(size: 18, weight: .semibold))
                         .accessibilityAddTraits(.isHeader)
                 }
-                if let recent, recent.requested > plans.count {
+                if case .allDirectFiles = selection {
+                    Label("Só arquivos visíveis desta pasta. Sem subpastas ou links simbólicos.", systemImage: "folder")
+                        .font(.callout)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if case .recent(let recent) = selection, recent.requested > plans.count {
                     Label("Só \(plans.count) de \(recent.requested) com data disponível. Confira a seleção.",
                           systemImage: "exclamationmark.triangle")
                         .font(.callout.weight(.medium))

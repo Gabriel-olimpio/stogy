@@ -320,6 +320,81 @@ struct OperationHistorySmoke {
         try await checkBatches(picker, history: history, bookmarks: bookmarks, sourceID: sourceID,
                                parent: parent, origin: origin, destination: destination)
         try await checkRecency(picker, history: history, origin: empty, destination: destination)
+        try await checkAllDirectFiles(picker, history: history, parent: parent, destination: destination)
+    }
+
+    @MainActor
+    static func checkAllDirectFiles(_ picker: FolderPicker, history: OperationHistory, parent: URL, destination: URL) async throws {
+        let files = FileManager.default
+        let origin = parent.appending(path: "Turma")
+        let nested = origin.appending(path: "Interna")
+        try files.createDirectory(at: nested, withIntermediateDirectories: true)
+        let child = nested.appending(path: "Dentro.txt")
+        let hidden = origin.appending(path: ".segredo")
+        let link = origin.appending(path: "Atalho")
+        let contents = Data("fictício".utf8)
+        try contents.write(to: child)
+        try contents.write(to: hidden)
+        try files.createSymbolicLink(at: link, withDestinationURL: child)
+        let copy = "copy all files from Turma to Destino"
+        let move = "mova todos os arquivos da pasta Turma para Destino"
+        func records() throws -> [OperationHistoryEntry] {
+            try history.open().mainContext.fetch(FetchDescriptor<OperationHistoryEntry>())
+                .filter { $0.sourcePath.hasPrefix(origin.path + "/") }
+        }
+        func preview(_ command: String, names: [String]) async -> [FolderPicker.ReviewedTransfer] {
+            picker.cancelReview()
+            picker.resolveCommand(command)
+            await wait(picker, command) { if case .batchReady = picker.transferReview { return true }; return false }
+            guard case .batchReady(let plans, _, .allDirectFiles) = picker.transferReview else { fatalError("Escopo incorreto") }
+            precondition(plans.count == names.count && Set(plans.map { $0.paths.source.lastPathComponent }) == Set(names))
+            precondition(plans.allSatisfy { !files.fileExists(atPath: $0.paths.destination!.path) })
+            return plans
+        }
+        picker.cancelReview()
+        picker.resolveCommand(move)
+        await wait(picker, "sem arquivos diretos") { if case .failed = picker.transferReview { return true }; return false }
+        guard case .failed(let reason) = picker.transferReview, reason.contains("Turma") else { fatalError("Faltou a origem") }
+        picker.confirmReview()
+        precondition(!picker.moving)
+        let names = ["Roteiro da turma.pdf", "Anotações"]
+        for name in names { try contents.write(to: origin.appending(path: name)) }
+        let plans = await preview(move, names: names)
+        let conflict = plans[1].paths.destination!
+        let preserved = Data("ocupado".utf8)
+        try preserved.write(to: conflict)
+        picker.confirmReview()
+        await wait(picker, "colisão após prévia") { if case .failed = picker.transferReview { return true }; return false }
+        precondition(plans.allSatisfy { files.fileExists(atPath: $0.paths.source.path) })
+        try check(Data(contentsOf: conflict) == preserved && records().isEmpty)
+        try files.removeItem(at: conflict)
+
+        let copies = await preview(copy, names: names)
+        let late = "Chegou agora.txt"
+        try contents.write(to: origin.appending(path: late))
+        picker.confirmReview()
+        await wait(picker, "cópia dos dois revisados") { picker.hasResult }
+        precondition(!files.fileExists(atPath: destination.appending(path: late).path))
+        for plan in copies {
+            try check(Data(contentsOf: plan.paths.source) == contents && Data(contentsOf: plan.paths.destination!) == contents)
+        }
+        let copied = try records()
+        precondition(copied.count == names.count && copied.allSatisfy { $0.action == .copy })
+        for entry in copied {
+            let undo = try await history.prepareUndo(for: entry)
+            try await history.undo(undo, for: entry, approved: true)
+        }
+        let moves = await preview(move, names: names + [late])
+        picker.confirmReview()
+        await wait(picker, "movimentação após nova prévia") { picker.hasResult }
+        for plan in moves {
+            precondition(!files.fileExists(atPath: plan.paths.source.path))
+            try check(Data(contentsOf: plan.paths.destination!) == contents)
+        }
+        try check(records().filter { $0.action == .move }.count == moves.count)
+        try check(Data(contentsOf: hidden) == contents && Data(contentsOf: child) == contents)
+        try check(files.destinationOfSymbolicLink(atPath: link.path) == child.path)
+        print("OPS-02: todos os diretos, sem elegíveis, oculto, link, subpasta, conflito, cópia congelada, desfazer e nova prévia OK.")
     }
 
     @MainActor
@@ -342,7 +417,7 @@ struct OperationHistorySmoke {
         let names = ["Teste-C.txt", "Teste-B.txt", "Teste-A.txt"]
         for name in names { try Data(name.utf8).write(to: origin.appending(path: name)) }
         await preview(text)
-        guard case .batchReady(let planned, _, let recent?) = picker.transferReview else { fatalError("Sem recentes") }
+        guard case .batchReady(let planned, _, .recent(let recent)) = picker.transferReview else { fatalError("Sem recentes") }
         precondition(recent.requested == 2 && planned.count == 2)
         precondition(planned.map { $0.paths.source } == recent.files.map(\.url))
         precondition(recent.files[0].date >= recent.files[1].date)
@@ -370,7 +445,7 @@ struct OperationHistorySmoke {
             try await history.undo(undo, for: entry, approved: true)
         }
         await preview("copy the last 8 files from Vazia to Destino")
-        guard case .batchReady(let copies, _, let fewer?) = picker.transferReview else { fatalError("Sem aviso") }
+        guard case .batchReady(let copies, _, .recent(let fewer)) = picker.transferReview else { fatalError("Sem aviso") }
         precondition(fewer.requested == 8 && copies.count == 4)
         precondition(copies.allSatisfy { !files.fileExists(atPath: $0.paths.destination!.path) })
         picker.confirmReview()

@@ -745,8 +745,8 @@ private struct SearchContent: View {
             LauncherStatus(title: "Preparando a prévia…", symbol: "doc.text.magnifyingglass", busy: true)
         case .ready(let plan, _):
             TransferPreviewView(action: plan.action, source: plan.paths.source, destination: plan.paths.destination)
-        case .batchReady(let plans, _, let recent):
-            BatchTransferView(plans: plans, recent: recent)
+        case .batchReady(let plans, _, let selection):
+            BatchTransferView(plans: plans, selection: selection)
         case .checkingBatch:
             LauncherStatus(title: "Revalidando a seleção…", symbol: "doc.text.magnifyingglass", busy: true)
         case .batchProgress(let action, let processed, let total):
@@ -768,8 +768,9 @@ private struct SearchContent: View {
         case nil:
             if folderPicker.screen == .downloads, let action = FileCommand.action(in: picker.query) {
                 let example = FileCommand.example(for: picker.query) ?? action.example
-                let recent = example.hasPrefix("move ") || example.hasPrefix("copy ") ? "the last 4 files" : "os últimos 4 arquivos"
-                let listHint = action == .move || action == .copy ? "\nUse uma lista ou peça “\(recent)”." : ""
+                let english = example.hasPrefix("move ") || example.hasPrefix("copy ")
+                let groups = english ? "“the last 4 files” ou “all files”" : "“os últimos 4 arquivos” ou “todos os arquivos”"
+                let listHint = action == .move || action == .copy ? "\nUse uma lista ou peça \(groups)." : ""
                 LauncherStatus(title: "Formato do comando", detail: "\(example)\(listHint)\nSem origem indicada, a busca usa Downloads.",
                                symbol: action.launcherSymbol)
             } else if folderPicker.screen == .downloads, picker.needsAuthorization {
