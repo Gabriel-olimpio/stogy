@@ -1053,10 +1053,11 @@ struct PanelSmoke {
         let picker = FolderPicker(defaults: defaults, bookmarks: FolderBookmarkStore(directory: root),
                                   downloadsAccess: try authorizedDownloads(canonicalDownloads),
                                   sendToTrash: { plan, approved in
-            precondition(approved && plan.source == source)
+            precondition(approved && plan.source.deletingLastPathComponent().path == canonicalDownloads.path)
             return try trashFileRecordingReceipt(plan, approved: approved) { staged in
-                try FileManager.default.moveItem(at: staged, to: trashed)
-                return trashed
+                let target = mockTrash.appending(path: staged.lastPathComponent)
+                try FileManager.default.moveItem(at: staged, to: target)
+                return target
             }
         })
         let panel = SearchPanel(folderPicker: picker)
@@ -1084,16 +1085,19 @@ struct PanelSmoke {
         precondition(picker.transferReview == nil)
 
         try await preview()
-        panel.contentView?.layoutSubtreeIfNeeded()
-        let buttonCenter = NSPoint(x: panel.frame.width - 85, y: 28)
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            let event = NSEvent.mouseEvent(
-                with: type, location: buttonCenter, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
-                pressure: type == .leftMouseDown ? 1 : 0
-            )!
-            NSApp.postEvent(event, atStart: false)
+        func clickTrashButton() {
+            panel.contentView?.layoutSubtreeIfNeeded()
+            let buttonCenter = NSPoint(x: panel.frame.width - 85, y: 28)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = NSEvent.mouseEvent(
+                    with: type, location: buttonCenter, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                    pressure: type == .leftMouseDown ? 1 : 0
+                )!
+                NSApp.postEvent(event, atStart: false)
+            }
         }
+        clickTrashButton()
         let deadline = Date().addingTimeInterval(2)
         while Date() < deadline {
             if case .completed = picker.transferReview { break }
@@ -1106,6 +1110,53 @@ struct PanelSmoke {
         let preserved = try Data(contentsOf: trashed)
         precondition(preserved == contents)
         print("Enter e ⌘Enter bloqueados. Envio ao Lixo simulado confirmado pelo botão destrutivo.")
+
+        press("\u{1b}", keyCode: 53, in: panel)
+        let names = ["Prova.PDF", "Lista 2.pdf"]
+        for name in names + ["Manter.txt"] {
+            try contents.write(to: canonicalDownloads.appending(path: name))
+        }
+        panel.show()
+        try await waitForListing(in: panel)
+        for (text, count, natural) in [
+            ("envie os últimos 5 arquivos ao Lixo", 3, false),
+            ("apague todos os arquivos .txt", 1, false),
+            ("Please send all PDFs to Trash.", 2, true)
+        ] {
+            guard let field = panel.firstResponder as? NSTextView else { fatalError("Campo sem foco") }
+            field.insertText(text, replacementRange: NSRange(location: 0, length: field.string.utf16.count))
+            press("\r", keyCode: 36, in: panel, modifiers: natural ? .option : [])
+            let limit = Date().addingTimeInterval(3)
+            while Date() < limit {
+                if case .batchReady = picker.transferReview { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            guard case .batchReady(let plans, _, let scope) = picker.transferReview else {
+                fatalError("Faltou a prévia do Lixo em lote para \(text): \(String(describing: picker.transferReview))")
+            }
+            precondition(plans.count == count && plans.allSatisfy { $0.action == .trash && $0.paths.destination == nil })
+            precondition(plans[0].action.batchTitle(count) == (count == 1 ? "Enviar 1 arquivo ao Lixo" : "Enviar \(count) arquivos ao Lixo"))
+            if count == 3 {
+                guard case .recent(let recent) = scope, recent.requested == 5 else { fatalError("Faltou a quantidade pedida") }
+            }
+            press("\r", keyCode: 36, in: panel)
+            press("\r", keyCode: 36, in: panel, modifiers: .command)
+            guard case .batchReady = picker.transferReview, !picker.moving else { fatalError("Atalho confirmou o envio") }
+            if !natural {
+                press("\u{1b}", keyCode: 53, in: panel)
+                precondition(picker.transferReview == nil && plans.allSatisfy { files.fileExists(atPath: $0.paths.source.path) })
+            } else {
+                precondition(Set(plans.map { $0.paths.source.lastPathComponent }) == Set(names))
+                clickTrashButton()
+                let limit = Date().addingTimeInterval(3)
+                while !picker.hasResult && Date() < limit { try await Task.sleep(for: .milliseconds(10)) }
+                guard case .batchCompleted(let sent, let failures) = picker.transferReview else { fatalError("Sem resultado do lote") }
+                precondition(sent.count == 2 && failures.isEmpty)
+                precondition(names.allSatisfy { files.fileExists(atPath: mockTrash.appending(path: $0).path) })
+                precondition(files.fileExists(atPath: canonicalDownloads.appending(path: "Manter.txt").path))
+            }
+        }
+        print("T28: prévia de 3/5, filtro singular, Esc, Enter e ⌘Enter protegidos, envio de 2 PDFs só pelo botão OK.")
     }
 
     @MainActor

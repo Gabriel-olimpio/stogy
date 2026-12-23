@@ -43,7 +43,8 @@ final class FolderPicker: ObservableObject {
                 }
             case .rename(let plan):
                 try plan.revalidate(within: source)
-            case .trash: throw FileCommand.ParseError.invalidSyntax
+            case .trash(let plan):
+                try plan.revalidate(within: source)
             }
         }
 
@@ -186,6 +187,10 @@ final class FolderPicker: ObservableObject {
             transferReview = .failed("Use o nome do arquivo e da pasta, sem caminhos.")
         } catch {
             let example = FileCommand.example(for: text) ?? FileCommand.Action.move.example
+            if FileCommand.action(in: text) == .trash {
+                transferReview = .failed("Use aspas nos nomes com separadores e indique apenas uma origem. O Stogy só envia arquivos ao Lixo.\n\(example)")
+                return
+            }
             if FileCommand.action(in: text) == .rename {
                 let batch = example.hasPrefix("rename ") ? "rename all PDFs to Lesson-##" : "renomeie todos os PDFs para Aula-##"
                 transferReview = .failed("Use aspas nos nomes com separadores. Em lote, termine a regra com # para numerar e manter as extensões.\n\(batch)")
@@ -277,7 +282,7 @@ final class FolderPicker: ObservableObject {
             for file in selection where !paths.insert(file.url.path).inserted {
                 throw CommandLookupError.duplicate(file.name)
             }
-            guard let file = selection.first else { throw MoveError.invalidSource }
+            guard !selection.isEmpty else { throw MoveError.invalidSource }
             try Task.checkCancellation()
             switch command.action {
             case .rename:
@@ -294,7 +299,15 @@ final class FolderPicker: ObservableObject {
                 }
                 return .review(plans, selection)
             case .trash:
-                return .review([.trash(try prepareTrash(from: file.url, within: sourceRoot))], selection)
+                let plans = try selection.map { item -> ReviewedTransfer in
+                    try Task.checkCancellation()
+                    do {
+                        return .trash(try prepareTrash(from: item.url, within: sourceRoot))
+                    } catch {
+                        throw ItemFailure(name: item.name, cause: error)
+                    }
+                }
+                return .review(plans, selection)
             case .move, .copy:
                 break
             }
@@ -445,15 +458,16 @@ final class FolderPicker: ObservableObject {
         let plans: [ReviewedTransfer]
         let sourceID: UUID?
         switch transferReview {
-        case .ready(let plan, let id) where (plan.action == .trash) == destructive:
+        case .ready(let plan, let id):
             plans = [plan]
             sourceID = id
-        case .batchReady(let batch, let id, _) where !destructive:
+        case .batchReady(let batch, let id, _):
             plans = batch
             sourceID = id
         default: return
         }
-        guard let first = plans.first else { return }
+        guard let first = plans.first, (first.action == .trash) == destructive,
+              plans.allSatisfy({ $0.action == first.action }) else { return }
         moving = true
         transferReview = plans.count > 1 ? .checkingBatch : .executing(first.action)
         let bases = self.bases + [downloadsAccess.commandBase]
@@ -474,7 +488,11 @@ final class FolderPicker: ObservableObject {
                     }.value
                 } catch {
                     let reason = Self.transferMessage(for: error, action: first.action, fallback: "Revise a seleção.")
-                    let summary = first.action == .rename ? "Nenhum arquivo renomeado." : "Nenhum arquivo transferido."
+                    let summary = switch first.action {
+                    case .trash: "Nenhum arquivo enviado ao Lixo."
+                    case .rename: "Nenhum arquivo renomeado."
+                    case .move, .copy: "Nenhum arquivo transferido."
+                    }
                     transferReview = .failed("\(summary) \(reason)")
                     return
                 }

@@ -16,11 +16,11 @@ enum NaturalTransferError: LocalizedError {
         case .invalidCount:
             "Informe uma quantidade inteira maior que zero, como em “mova os últimos 4 arquivos para Receitas”."
         case .unsupportedRequest:
-            "Para mover ou copiar, indique os nomes ou peça um grupo, como “os últimos 3 arquivos” ou “todos os PDFs”. Para renomear em lote, use um padrão como Aula-##. Envie ao Lixo um por vez."
+            "Para mover ou copiar, indique os nomes ou peça um grupo, como “os últimos 3 arquivos” ou “todos os PDFs”. Para renomear em lote, use um padrão como Aula-##. Para o Lixo, revise a lista antes de confirmar."
         case .needsNames(.rename):
             "Informe parte do nome atual e o novo nome completo, com a extensão desejada."
         case .needsNames(.trash):
-            "Informe o nome ou parte do nome de um único arquivo de uma pasta autorizada para enviar ao Lixo."
+            "Informe o nome ou parte do nome dos arquivos de uma pasta autorizada para enviar ao Lixo."
         case .needsNames:
             "Informe o nome ou parte do nome do arquivo e a pasta de destino."
         case .unsupportedInput:
@@ -175,6 +175,11 @@ enum NaturalTransferInterpreter {
             }
             // Only deterministic rules may form a list. Never reduce it to one model-selected file.
             guard let filename = command.filename else {
+                if command.action == .trash {
+                    // FileCommand only converts a move when its literal destination is Trash.
+                    guard action == .trash || action == .move else { throw NaturalTransferError.unsupportedRequest }
+                    return command
+                }
                 guard command.action == action, action == .move || action == .copy || command.renameRule != nil else {
                     throw NaturalTransferError.unsupportedRequest
                 }

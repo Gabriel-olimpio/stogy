@@ -6,6 +6,14 @@ public struct TrashPlan: Sendable {
 
     fileprivate let paths: TransferPaths
     let snapshot: TransferSnapshot
+
+    /// Validate the entire reviewed batch before staging its first file.
+    public func revalidate(within directory: URL) throws {
+        guard directory.isFileURL, paths.root.path.utf8.elementsEqual(directory.path.utf8) else {
+            throw MoveError.outsideAuthorizedDirectory
+        }
+        try paths.withRevalidatedDirectories(matching: snapshot) { _ in }
+    }
 }
 
 public struct TrashReceipt: Codable, Sendable {

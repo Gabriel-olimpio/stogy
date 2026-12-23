@@ -323,6 +323,109 @@ struct OperationHistorySmoke {
         try await checkAllDirectFiles(picker, history: history, parent: parent, destination: destination)
         try await checkFileType(picker, history: history, parent: parent)
         try await checkBatchRename(picker, history: history, parent: parent, bookmarks: bookmarks, sourceID: sourceID)
+        try await checkBatchTrash(picker, history: history, parent: parent, bookmarks: bookmarks,
+                                  sourceID: sourceID, simulatedTrash: simulatedTrash)
+    }
+
+    @MainActor
+    static func checkBatchTrash(
+        _ picker: FolderPicker, history: OperationHistory, parent: URL, bookmarks: FolderBookmarkStore,
+        sourceID: UUID, simulatedTrash: URL
+    ) async throws {
+        let files = FileManager.default
+        let origin = parent.appending(path: "Descartes")
+        let nested = origin.appending(path: "Interna")
+        try files.createDirectory(at: nested, withIntermediateDirectories: true)
+        let hidden = origin.appending(path: ".oculto.pdf")
+        let child = nested.appending(path: "Dentro.pdf")
+        let link = origin.appending(path: "Atalho.pdf")
+        let later = origin.appending(path: "Posterior.pdf")
+        let contents = Data("fictício".utf8)
+        try contents.write(to: hidden)
+        try contents.write(to: child)
+        try files.createSymbolicLink(at: link, withDestinationURL: child)
+        let names = ["Lote-A.pdf", "Lote-B.pdf", "Lote-C.pdf", "Lote-D.pdf"]
+        let sources = names.map { origin.appending(path: $0) }
+        let targets = names.map { simulatedTrash.appending(path: $0) }
+        let command = "envie Lote-A.pdf, Lote-B.pdf, Lote-C.pdf e Lote-D.pdf de Descartes ao Lixo"
+        func records() throws -> [OperationHistoryEntry] {
+            try history.open().mainContext.fetch(FetchDescriptor<OperationHistoryEntry>())
+                .filter { $0.sourcePath.hasPrefix(origin.path + "/") }
+        }
+        func preview(_ text: String) async {
+            picker.cancelReview()
+            picker.resolveCommand(text)
+            await wait(picker, text) { if case .batchReady = picker.transferReview { return true }; return false }
+            guard case .batchReady(let plans, let id, _) = picker.transferReview else { fatalError("Sem lote") }
+            precondition(id == sourceID && plans.count == sources.count)
+            precondition(plans.allSatisfy { $0.action == .trash && $0.paths.destination == nil })
+            let paths = plans.map { $0.paths.source.path }
+            precondition(Set(paths) == Set(sources.map(\.path)))
+            if text == command { precondition(paths == sources.map(\.path)) }
+        }
+        func blocked(_ reason: String) async throws {
+            await wait(picker, reason) { if case .failed = picker.transferReview { return true }; return false }
+            precondition(targets.allSatisfy { !files.fileExists(atPath: $0.path) })
+            try check(records().isEmpty)
+        }
+        picker.cancelReview()
+        picker.resolveCommand("apague todos os arquivos da pasta Descartes")
+        try await blocked("apenas subpasta, oculto e link")
+        for file in sources { try contents.write(to: file) }
+        await preview("delete all files from Descartes")
+        picker.confirmReview()
+        precondition(!picker.moving)
+        picker.cancelReview()
+        picker.confirmReview(destructive: true)
+        precondition(!picker.moving && sources.allSatisfy { files.fileExists(atPath: $0.path) })
+        for request in ["delete Lote-A.pdf and Ausente.pdf from Descartes",
+                        "envie Lote-A e Lote-A.pdf de Descartes ao Lixo"] {
+            picker.cancelReview()
+            picker.resolveCommand(request)
+            try await blocked(request)
+        }
+        await preview(command)
+        let changed = Data("outro arquivo".utf8)
+        try changed.write(to: sources[3], options: .atomic)
+        picker.confirmReview(destructive: true)
+        try await blocked("última origem trocada após prévia")
+        try check(Data(contentsOf: sources[3]) == changed)
+        await preview(command)
+        try bookmarks.remove(sourceID)
+        picker.confirmReview(destructive: true)
+        try await blocked("acesso revogado antes de enviar")
+        try bookmarks.save(parent, as: sourceID)
+
+        await preview(command)
+        try contents.write(to: later)
+        // The simulated Trash refuses B. Replace C after preflight to exercise per-item checks.
+        try changed.write(to: targets[1], options: .withoutOverwriting)
+        let subscription = picker.$transferReview.sink { review in
+            if case .batchProgress(.trash, 1, _) = review {
+                do { try changed.write(to: sources[2], options: .atomic) }
+                catch { preconditionFailure("Falha ao simular troca: \(error)") }
+            }
+        }
+        picker.confirmReview(destructive: true)
+        picker.confirmReview(destructive: true)
+        await wait(picker, "resultado parcial do Lixo") { picker.hasResult }
+        subscription.cancel()
+        guard case .batchCompleted(let plans, let failures) = picker.transferReview else { fatalError("Sem resultado") }
+        precondition(plans.count == 4 && Set(failures.keys) == [sources[1], sources[2]])
+        try check(Data(contentsOf: targets[1]) == changed && Data(contentsOf: sources[1]) == contents)
+        try check(Data(contentsOf: sources[2]) == changed && !files.fileExists(atPath: targets[2].path))
+        for file in [child, hidden, later] { try check(Data(contentsOf: file) == contents) }
+        try check(files.destinationOfSymbolicLink(atPath: link.path) == child.path)
+        let entries = try records()
+        precondition(entries.count == 2 && entries.allSatisfy { $0.action == .trash && $0.canUndo && $0.sourceBaseID == sourceID })
+        precondition(Set(entries.map(\.sourcePath)) == [sources[0].path, sources[3].path])
+        for entry in entries {
+            let restore = try await history.prepareUndo(for: entry)
+            try await history.undo(restore, for: entry, approved: true)
+            precondition(!entry.canUndo && !files.fileExists(atPath: entry.destinationPath!))
+        }
+        try check(Data(contentsOf: sources[0]) == contents && Data(contentsOf: sources[3]) == changed)
+        print("T28: seleção direta, vazio, ausência, duplicidade, cancelamento, troca, revogação, falha parcial 2/4 e restauração OK.")
     }
 
     @MainActor

@@ -176,9 +176,11 @@ struct BatchTransferView: View {
     }
 
     var body: some View {
-        if let first = plans.first, let destination = first.paths.destination {
+        if let first = plans.first {
             let source = first.paths.source.deletingLastPathComponent().path
-            let target = destination.deletingLastPathComponent().path
+            let target = first.paths.destination?.deletingLastPathComponent().path ?? "Lixo do macOS"
+            let trash = first.action == .trash
+            let previewTitle = first.action.batchTitle(plans.count) + (trash ? "?" : "")
             let failed = failures?.count ?? 0
             let completed = plans.count - failed
             let result = first.action.batchResult
@@ -187,12 +189,19 @@ struct BatchTransferView: View {
                 HStack {
                     LauncherGlyph(symbol: failures == nil ? first.action.launcherSymbol :
                                     (failed == 0 ? "checkmark" : "exclamationmark.triangle"),
-                                  tone: failures == nil ? .accent : (failed == 0 ? .success : .warning))
-                    Text(failures == nil ? first.action.batchTitle(plans.count) : "\(total) \(result)")
+                                  tone: failures == nil ? (trash ? .destructive : .accent) : (failed == 0 ? .success : .warning))
+                    Text(failures == nil ? previewTitle : "\(total) \(result)")
                         .font(.system(size: 18, weight: .semibold))
                         .accessibilityAddTraits(.isHeader)
                 }
-                if case .directFiles(let filter) = selection {
+                if trash, failures == nil {
+                    Label("Só os arquivos listados, sem subpastas. O envio ao Lixo não é uma exclusão permanente.",
+                          systemImage: "exclamationmark.triangle")
+                        .font(.callout.weight(.medium))
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if case .directFiles(let filter) = selection, !trash {
                     let scope = filter.map { "\($0.filterLabel) · " } ?? ""
                     Label(scope + "Só arquivos visíveis desta pasta. Sem subpastas ou links simbólicos.", systemImage: "folder")
                         .font(.callout)
@@ -206,7 +215,12 @@ struct BatchTransferView: View {
                         .lineLimit(nil)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if first.action == .rename {
+                if trash {
+                    Text("Origem · \(source)").help(source)
+                    if case .directFiles(let filter?) = selection {
+                        Text(filter.filterLabel).font(.callout)
+                    }
+                } else if first.action == .rename {
                     Text("Pasta · \(source)").help(source)
                     if failures == nil {
                         let order = if case .named = selection { "Ordem do pedido" } else { "Mais recentes primeiro" }

@@ -126,7 +126,9 @@ Exibir pergunta curta e lista de opções reais (nome + caminho). Setas selecion
 
 ### 3.4 Trash — Revisão destrutiva
 
-Título: “Mover 128 arquivos para o Lixo?”. Exibir pasta, quantidade, alcance (sem subpastas), lista de arquivos acessível e indicação de que não é exclusão permanente. Botão com `role: .destructive`, rótulo específico e confirmação deliberada; não usar Enter simples nem atalho destrutivo no MVP. Cancelar sempre disponível antes da execução. Não prometer recuperação garantida.
+Em lote, usar “Enviar 128 arquivos ao Lixo?” com a quantidade real. Mostrar a origem, o filtro ou as datas e o aviso de quantidade insuficiente quando aplicável. Manter a lista completa rolável, com o nome por extenso e o caminho acessível de cada item. Explicar que subpastas ficam de fora e que o envio ao Lixo não é uma exclusão permanente. Não prometer recuperação garantida.
+
+Exigir o botão com `role: .destructive` e a quantidade real, inclusive para um único resultado. Enter e ⌘Enter não confirmam. Manter Cancelar e Esc disponíveis antes da execução. Durante o envio, mostrar o progresso. No resultado, indicar o total concluído e identificar cada falha na lista revisada.
 
 ### 3.5 Processing / Execution
 

@@ -3,6 +3,22 @@ import Testing
 @testable import StogyCore
 
 @Suite struct ApprovedTrashTests {
+    @Test func batchPreflightChecksRootAndSnapshotWithoutStaging() throws {
+        try withTransferFixture { root, source, simulatedTrash in
+            let plan = try prepareTrash(from: source, within: root)
+            try plan.revalidate(within: root)
+            #expect(throws: MoveError.outsideAuthorizedDirectory) {
+                try plan.revalidate(within: simulatedTrash)
+            }
+            let bytes = Data("alterado".utf8)
+            try bytes.write(to: source, options: .atomic)
+            #expect(throws: MoveError.sourceChanged) { try plan.revalidate(within: root) }
+            #expect(try Data(contentsOf: source) == bytes)
+            #expect(try FileManager.default.contentsOfDirectory(atPath: simulatedTrash.path).isEmpty)
+            #expect(try FileManager.default.contentsOfDirectory(atPath: source.deletingLastPathComponent().path) == [source.lastPathComponent])
+        }
+    }
+
     @Test func sendsOnlyAnApprovedFile() throws {
         try withTransferFixture { root, source, simulatedTrash in
             let files = FileManager.default

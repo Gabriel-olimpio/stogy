@@ -712,7 +712,7 @@ private struct SearchContent: View {
             LauncherStatus(title: "Não foi possível interpretar", detail: message,
                            symbol: "exclamationmark.circle", tone: .warning)
         case .resolvingCommand(let action):
-            let title = action == .trash ? "Localizando arquivo…" : "Localizando arquivos…"
+            let title = action == .trash ? "Revisando arquivos para o Lixo…" : "Localizando arquivos…"
             LauncherStatus(title: title, symbol: "magnifyingglass", busy: true)
         case .choosingSource(let command, let files, let selected):
             VStack(alignment: .leading, spacing: 0) {
@@ -774,7 +774,7 @@ private struct SearchContent: View {
                 let listHint: String = switch action {
                 case .rename: example.hasPrefix("rename ") ? "\nEm lote, use “rename all PDFs to Lesson-##”." : "\nEm lote, use “renomeie todos os PDFs para Aula-##”."
                 case .move, .copy: "\nUse uma lista ou peça \(groups)."
-                case .trash: ""
+                case .trash: example.hasPrefix("send ") ? "\nEm lote, use “send all PDFs from Notes to Trash”." : "\nEm lote, use “envie todos os PDFs de Aulas ao Lixo”."
                 }
                 LauncherStatus(title: "Formato do comando", detail: "\(example)\(listHint)\nSem origem indicada, a busca usa Downloads.",
                                symbol: action.launcherSymbol)
@@ -794,6 +794,18 @@ private struct SearchContent: View {
                     DestinationResults(picker: folderPicker, configure: configure).disabled(folderPicker.moving)
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func reviewButton(_ action: FileCommand.Action, count: Int) -> some View {
+        let title = action.batchTitle(count)
+        if action == .trash {
+            Button(title, role: .destructive, action: confirmTrash)
+                .buttonStyle(LauncherButtonStyle(kind: .destructive))
+                .accessibilityHint("Envia somente os arquivos da prévia ao Lixo do macOS")
+        } else {
+            confirmButton(title)
         }
     }
 
@@ -876,12 +888,9 @@ private struct SearchContent: View {
                 } else if case .failed = folderPicker.transferReview {
                     Button("Configurar pastas", action: configure).buttonStyle(LauncherButtonStyle())
                 } else if case .batchReady(let plans, _, _) = folderPicker.transferReview, let first = plans.first {
-                    confirmButton(first.action.batchTitle(plans.count))
-                } else if case .ready(let plan, _) = folderPicker.transferReview, plan.action == .trash {
-                    Button(plan.action.confirmationTitle, role: .destructive, action: confirmTrash)
-                        .buttonStyle(LauncherButtonStyle(kind: .destructive))
+                    reviewButton(first.action, count: plans.count)
                 } else if case .ready(let plan, _) = folderPicker.transferReview {
-                    confirmButton(plan.action.confirmationTitle)
+                    reviewButton(plan.action, count: 1)
                 } else if case .choosingSource = folderPicker.transferReview {
                     Text("↑↓ Selecionar")
                         .foregroundStyle(.secondary)

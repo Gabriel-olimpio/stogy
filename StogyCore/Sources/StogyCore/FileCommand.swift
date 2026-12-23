@@ -117,17 +117,17 @@ public struct FileCommand: Equatable, Sendable {
 
     private static let listOperand = #"(?:“[^”]+”|"[^"]+"|[^"“”\t])*?"#
 
-    private static func syntax(_ suffix: String, list: Bool = false) -> NSRegularExpression? {
-        try? NSRegularExpression(pattern: #"\A[a-z]+[ \t]+(\#(list ? listOperand : operand))"# + suffix + #"\z"#,
+    private static func syntax(_ suffix: String) -> NSRegularExpression? {
+        try? NSRegularExpression(pattern: #"\A[a-z]+[ \t]+(\#(listOperand))"# + suffix + #"\z"#,
                                  options: .caseInsensitive)
     }
 
-    private static let portuguese = syntax(sourcePT + #"[ \t]+para[ \t]+(\#(operand))"#, list: true)
-    private static let english = syntax(sourceEN + #"[ \t]+to[ \t]+(\#(operand))"#, list: true)
-    private static let transferPT = syntax(sourcePT + #"[ \t]+para(?:[ \t]+a[ \t]+pasta)?[ \t]+(\#(operand))"#, list: true)
-    private static let transferEN = syntax(sourceEN + #"[ \t]+to(?:[ \t]+the[ \t]+folder)?[ \t]+(\#(operand))"#, list: true)
-    private static let lixo = syntax(sourcePT + #"[ \t]+(?:ao|para[ \t]+o)[ \t]+lixo"#, list: true)
-    private static let trash = syntax(sourceEN + #"[ \t]+to[ \t]+(?:the[ \t]+)?trash"#, list: true)
+    private static let portuguese = syntax(sourcePT + #"[ \t]+para[ \t]+(\#(operand))"#)
+    private static let english = syntax(sourceEN + #"[ \t]+to[ \t]+(\#(operand))"#)
+    private static let transferPT = syntax(sourcePT + #"[ \t]+para(?:[ \t]+a[ \t]+pasta)?[ \t]+(\#(operand))"#)
+    private static let transferEN = syntax(sourceEN + #"[ \t]+to(?:[ \t]+the[ \t]+folder)?[ \t]+(\#(operand))"#)
+    private static let lixo = syntax(sourcePT + #"[ \t]+(?:ao|para[ \t]+o)[ \t]+lixo"#)
+    private static let trash = syntax(sourceEN + #"[ \t]+to[ \t]+(?:the[ \t]+)?trash"#)
     private static let delete = syntax(sourceEN)
     private static let excluir = syntax(sourcePT)
 
@@ -189,6 +189,18 @@ public struct FileCommand: Equatable, Sendable {
                 : match(english ? Self.transferEN : Self.transferPT)
         }
         guard let result else { throw ParseError.invalidSyntax }
+
+        // Check intent before splitting “de vez” into a supposed source folder named “vez”.
+        if action == .trash || action == .move {
+            let text = command.replacingOccurrences(of: #""[^"]+"|“[^”]+”"#, with: "ITEM", options: .regularExpression)
+            let options: String.CompareOptions = [.regularExpression, .caseInsensitive]
+            let permanent = #"\b(?:permanent\p{L}*|definitiv\p{L}*|irrevers\p{L}*|de\s+vez|para\s+sempre|forever|esvazi\p{L}*|empty)\b"#
+            if action == .trash || text.range(of: #"\b(?:lixo|lixeira|trash)\b"#, options: options) != nil {
+                let unsupported = #"\b(?:não|nao|not|never|nunca|except|exceto|menos|including|incluindo|subpastas?|subfolders?|recursiv\p{L}*|then|depois|without|sem\s+usar)\b|;"#
+                guard text.range(of: permanent, options: options) == nil,
+                      text.range(of: unsupported, options: options) == nil else { throw ParseError.invalidSyntax }
+            }
+        }
 
         func nameAt(_ index: Int) throws -> Substring {
             guard let range = Range(result.range(at: index), in: command) else { throw ParseError.invalidSyntax }
@@ -255,7 +267,6 @@ public struct FileCommand: Equatable, Sendable {
         // Split only the file operand. Quoted separators and folder names remain literal.
         let list = try nameAt(1)
         if let group = try Self.groupSelection(list, english: english) {
-            guard action != .trash else { throw ParseError.invalidSyntax }
             let source = result.range(at: 3).location == NSNotFound ? nil : try parseName(nameAt(3), index: 3)
             if case .recent = group, let source,
                list.range(of: #"\b(?:downloads?|baixados?|downloaded)\b"#,
@@ -267,7 +278,7 @@ public struct FileCommand: Equatable, Sendable {
             if group == .allDirectFiles || group.typeFilter != nil {
                 // Reject scope modifiers instead of treating them as part of an unquoted folder name.
                 let modifiers = #"\b(?:subpastas?|subfolders?|subdirectories|recursiv\p{L}*|incluindo|including|exceto|except|menos|without|sem|lixo|lixeira|trash)\b"#
-                for index in [3, 4] where result.range(at: index).location != NSNotFound {
+                for index in 3..<result.numberOfRanges where result.range(at: index).location != NSNotFound {
                     let folder = try nameAt(index)
                     if folder.first != "\"", folder.first != "“",
                        folder.range(of: modifiers, options: [.regularExpression, .caseInsensitive]) != nil {
@@ -287,7 +298,6 @@ public struct FileCommand: Equatable, Sendable {
         var start = list.startIndex
         for match in separator.matches(in: command, range: NSRange(list.startIndex..<list.endIndex, in: command)) {
             guard let range = Range(match.range(at: 1), in: command) else { continue }
-            guard action != .trash else { throw ParseError.invalidSyntax }
             names.append(try parseName(command[start..<range.lowerBound], index: 1))
             start = range.upperBound
         }
@@ -337,7 +347,6 @@ public struct FileCommand: Equatable, Sendable {
             }
             batch = true
         }
-        guard !batch || action != .trash else { throw ParseError.invalidSyntax }
         if let sourceName, !Self.isName(sourceName[...]) { throw ParseError.invalidName }
         guard Self.isName(targetName[...]),
               action != .trash || targetName == "Lixo" else { throw ParseError.invalidName }

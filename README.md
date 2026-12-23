@@ -7,7 +7,7 @@ Stogy é um organizador de arquivos para macOS que fica na barra de menus. Abra 
 ## O que já funciona
 
 - **Busca por nome** nas pastas autorizadas e suas subpastas, com caminho completo para distinguir arquivos homônimos e opção de mostrar o resultado no Finder.
-- **Mover, copiar, renomear e enviar ao Lixo** um arquivo. Na versão em desenvolvimento, você pode mover ou copiar vários arquivos entre pastas autorizadas e renomeá-los em sequência na própria pasta. Selecione por nome, quantidade e recência, tipo ou todos os arquivos visíveis diretamente na origem. As operações mostram uma prévia, revalidam o arquivo e preservam destinos ocupados.
+- **Mover, copiar, renomear e enviar ao Lixo** um arquivo. Na versão em desenvolvimento, você pode mover ou copiar vários arquivos entre pastas autorizadas, renomeá-los em sequência na própria pasta ou enviá-los ao Lixo em lote. Selecione por nome, quantidade e recência, tipo ou todos os arquivos visíveis diretamente na origem. As operações mostram uma prévia, revalidam o arquivo e preservam destinos ocupados.
 - **Comandos escritos e ditado do macOS.** Pedidos em linguagem natural usam o Foundation Models da Apple quando disponível.
 - **Histórico local** das operações concluídas, com desfazer quando o registro e o estado dos arquivos permitem revalidar a ação.
 
@@ -79,11 +79,11 @@ Na versão em desenvolvimento, escreva em português ou inglês. Use o nome comp
 | `renomeie p2.jpeg para Prova final.jpeg` | `rename p2.jpeg to Prova final.jpeg` |
 | `envie Rascunho antigo.txt ao Lixo` | `send Rascunho antigo.txt to Trash` |
 
-Downloads também pode ser destino, como em `copy p2 from Projetos to Downloads`. Use aspas nos nomes que contêm `de`, `para`, `from` ou `to` e para indicar uma pasta com ponto no nome, como em `mova p2 de "Turma 1.2" para Aulas`. O envio ao Lixo continua limitado a um arquivo por comando. `delete`, `trash`, `exclua` e `apague` também levam à prévia do Lixo. Em `move p2 to Trash`, o destino é o Lixo do sistema. Use `move p2 to "Trash"` para uma pasta autorizada com esse nome.
+Downloads também pode ser destino, como em `copy p2 from Projetos to Downloads`. Use aspas nos nomes que contêm `de`, `para`, `from` ou `to` e para indicar uma pasta com ponto no nome, como em `mova p2 de "Turma 1.2" para Aulas`. `delete`, `trash`, `exclua` e `apague` também levam à prévia do Lixo. Em `move p2 to Trash`, o destino é o Lixo do sistema. Use `move p2 to "Trash"` para uma pasta autorizada com esse nome.
 
 Pressione **Enter** para revisar o comando. O Stogy procura primeiro o nome completo e depois o nome sem a última extensão (`aula.v2` em `aula.v2.pdf`). Se houver empate ou apenas correspondências parciais, escolha com **↑/↓** e pressione **Enter**. Por exemplo, `p2` pode sugerir `p2_25.jpeg` e `p2_2027.jpeg`. Até uma sugestão parcial única exige escolha. Se houver pastas homônimas, escolha pelo caminho.
 
-Confira a prévia. Mover e copiar preservam o nome real. Ao renomear um único arquivo pelo nome, escreva o novo nome inteiro, incluindo a extensão desejada. Use o botão da ação para confirmar. **⌘Enter** também confirma mover, copiar ou renomear. O envio ao Lixo exige o botão **Enviar 1 arquivo ao Lixo**. **Esc** volta à edição.
+Confira a prévia. Mover e copiar preservam o nome real. Ao renomear um único arquivo pelo nome, escreva o novo nome inteiro, incluindo a extensão desejada. Use o botão da ação para confirmar. **⌘Enter** também confirma mover, copiar ou renomear. O envio ao Lixo exige o botão destrutivo com a quantidade de arquivos. **Esc** volta à edição.
 
 ### Mover ou copiar uma lista de arquivos
 
@@ -152,6 +152,21 @@ Listas seguem a ordem digitada. Nos demais grupos, os arquivos mais recentes vê
 O Stogy mantém a pasta e a última extensão de cada arquivo, inclusive as maiúsculas. Por exemplo, `capa.png` e `mapa.jpeg` viram `Foto-001.png` e `Foto-002.jpeg`. Arquivos sem extensão continuam sem extensão. Deixe a extensão fora da regra.
 
 **Enter** ou **⌥Enter** abre a prévia. Confira cada par de nomes, use **Esc** para voltar ou confirme pelo botão **Renomear** com a quantidade ou por **⌘Enter**. Um nome já ocupado, inclusive por outro arquivo da seleção, bloqueia o lote antes do início. Se um conflito surgir durante a execução, o Stogy preserva o item ocupado, indica a falha e mantém a numeração dos demais. Cada sucesso fica no histórico e pode ser desfeito separadamente quando a revalidação permitir.
+
+### Enviar arquivos ao Lixo em lote
+
+Use uma lista de nomes, um tipo, uma quantidade de arquivos recentes ou todos os arquivos de uma pasta autorizada.
+
+- `envie capa.png e mapa.jpeg de Viagem ao Lixo`
+- `exclua todos os PDFs de Aulas`
+- `send the last 3 files from Notes to Trash`
+- `envie todos os arquivos da pasta Rascunhos ao Lixo`
+
+**Enter** ou **⌥Enter** abre a prévia. Confira a pasta, a quantidade real e a lista completa. Sem origem explícita, o Stogy usa Downloads autorizado. Arquivos ocultos, links simbólicos e subpastas ficam de fora. Se um nome for ambíguo, escolha o arquivo antes de revisar o lote.
+
+**Esc** volta à edição. Só o botão destrutivo, por exemplo **Enviar 2 arquivos ao Lixo**, confirma o envio. **Enter** e **⌘Enter** não confirmam, mesmo com um único resultado. O Stogy não apaga permanentemente os arquivos.
+
+A confirmação revalida a seleção inteira antes de começar e cada item na hora do envio. Arquivos que chegarem depois da prévia ficam de fora. Se algo falhar durante o envio, confira o resultado por arquivo. O histórico permite tentar restaurar cada sucesso separadamente enquanto o item estiver disponível e o nome original estiver livre.
 
 ### Ditar ou escrever em linguagem natural
 

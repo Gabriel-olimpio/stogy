@@ -102,7 +102,7 @@ import Testing
         "mova Relatório para Ana.pdf para Receitas",
         "mova a.txt para A para B",
         "copie a.txt para A ou B",
-        "envie a.txt e b.txt ao Lixo",
+        "envie a.txt e b.txt ao Lixo para sempre",
         "renomeie a.txt para b.txt e apague o original",
         "renomeie a.txt para novo nome e envie ao Lixo",
         "copie a.txt para Trabalho e apague a origem",
@@ -115,7 +115,7 @@ import Testing
         "envie “a.txt ao Lixo",
         "envie a.txt ao Lixo e esvazie",
         #"apague "Relatório.pdf" para "Receitas""#,
-        #"envie "a.txt" e "b.txt" ao Lixo"#,
+        #"envie "a.txt" ou "b.txt" ao Lixo"#,
         #"envie "a.txt" para "Receitas""#,
         #"envie "a.txt" ao Lixo e esvazie"#,
         #"renomeie "a.txt" e "b.txt" para "novo.txt""#,
@@ -178,8 +178,8 @@ import Testing
         "mova a.txt de para Aulas", "apague a.txt de",
         "mova p2 de A ou B para C", "move a from to B", "copy a from A to B to C",
         "move a to Projects or Receitas", "rename a to b and delete it",
-        "copy a to Work and then move it", "send a and b to Trash", "delete a.txt permanently",
-        "trash the folder Receitas", "delete all files", "apague todos os arquivos",
+        "copy a to Work and then move it", "send a or b to Trash", "delete a.txt permanently",
+        "trash the folder Receitas", "delete all files permanently", "apague todos os arquivos de vez",
         "send a to Projects", "move a para Work", "rename a to b to c",
         "move ../a to Projects", "copy a to Projects/Folder", "rename a to ..", "trash ../a",
         "empty the trash", "do not delete a.txt", "move a to", "copy “a.pdf to Work"
@@ -243,8 +243,8 @@ import Testing
     @Test(arguments: [
         "copy a and a to Work", "copie a, , b para Y", "move ,a to B", "move a, to Work",
         "mova a e ../b para Y", "copy a and all files to Work", "mova a e apague b para X",
-        "copy a and b from X or Z to Y", "rename a and b to C", "delete a, b",
-        #"move "a" and "b" to Trash"#, "mova a e b para o Lixo", "envie a, b ao Lixo"
+        "copy a and b from X or Z to Y", "rename a and b to C", "delete a, a",
+        #"move "a" and "a" to Trash"#, "mova a e apague b para o Lixo", "envie a, ../b ao Lixo"
     ])
     func rejectsUnsafeLists(_ input: String) {
         #expect(throws: FileCommand.ParseError.self) { try FileCommand(parsing: input) }
@@ -296,7 +296,7 @@ import Testing
         "move all PDFs from X including subfolders to Y", "copie todas as imagens de A para B recursivamente",
         "copy all .pḋf files to A", "copy all .tar.gz files to A", "copy all .* files to A", "mova todos os arquivos . para B",
         "mova todos os arquivos recentes para B", "copy all documents to B", "mova todos os PDFs de ../X para Y",
-        "delete all images", "rename all PDFs to X", "envie todos os PDFs ao Lixo", "move all PDFs to Trash"
+        "delete all images except a.jpg", "rename all PDFs to X", "envie todos os PDFs ou TXT ao Lixo"
     ])
     func rejectsUnsafeTypeFilters(_ text: String) {
         #expect(throws: FileCommand.ParseError.self) { try FileCommand(parsing: text) }
@@ -338,7 +338,7 @@ import Testing
         "rename all PDFs to ../A-##", "rename all images to .hidden-##",
         "rename all files from X including subfolders to Trip-##",
         "renomeie a e a para A-##", "renomeie a e b para Aula-## e apague os originais",
-        "send all PDFs to Trash"
+        "rename all PDFs to Trash"
     ])
     func rejectsAmbiguousOrUnsafeRenameRules(_ input: String) {
         #expect(throws: FileCommand.ParseError.self) { try FileCommand(parsing: input) }
@@ -359,8 +359,8 @@ import Testing
     }
 
     @Test(arguments: [
-        "rename all files from A to B", "envie todos os arquivos da pasta A ao Lixo",
-        "move all files from A to Trash", "mova todos os arquivos de A para a Lixeira",
+        "rename all files from A to B", "envie todos os arquivos da pasta A e subpastas ao Lixo",
+        "move all files from A except x to Trash", "mova todos os arquivos de A para a Lixeira",
         "copy all files from A including subfolders to B", "mova todos os arquivos de A para B recursivamente",
         "copie todos os arquivos da pasta A exceto b.txt para C", "copy all files except a.txt to B",
         "mova todos os arquivos e teste.txt para X", "copy all files from ../A to B",
@@ -370,14 +370,52 @@ import Testing
         #expect(throws: FileCommand.ParseError.self) { try FileCommand(parsing: text) }
     }
 
-    @Test func directFileGroupsAreOnlyForTransfers() {
-        for action in [FileCommand.Action.rename, .trash] {
-            for group in [FileCommand.Selection.allDirectFiles, .fileType(.images)] {
-                #expect(throws: FileCommand.ParseError.self) {
-                    try FileCommand(action: action, selection: group, targetName: "Lixo")
-                }
+    @Test func directFileGroupsRequireAValidTarget() {
+        for group in [FileCommand.Selection.allDirectFiles, .fileType(.images)] {
+            #expect(throws: FileCommand.ParseError.self) {
+                try FileCommand(action: .rename, selection: group, targetName: "Lixo")
+            }
+            #expect(throws: FileCommand.ParseError.self) {
+                try FileCommand(action: .trash, selection: group, targetName: "Outra pasta")
             }
         }
+    }
+
+    @Test(arguments: [
+        "envie a.txt e b.txt de X ao Lixo", "exclua a.txt, b.txt da pasta X",
+        #"envie "a.txt" e "b.txt" de X ao Lixo"#, "mova a.txt e b.txt de X para o Lixo",
+        "send a.txt and b.txt from X to Trash", #"move "a.txt" and "b.txt" from X to the Trash"#,
+        "delete a.txt, b.txt from X", "trash a.txt and b.txt from X"
+    ])
+    func trashListsHaveOneOriginAndNoTransferDestination(_ input: String) throws {
+        let expected = try FileCommand(action: .trash, filenames: ["a.txt", "b.txt"], targetName: "Lixo", sourceName: "X")
+        #expect(try FileCommand(parsing: input) == expected)
+    }
+
+    @Test(arguments: [
+        ("apague todos os arquivos", "delete all files", FileCommand.Selection.allDirectFiles),
+        ("envie todos os arquivos da pasta X ao Lixo", "move all files from X to Trash", .allDirectFiles),
+        ("exclua todos os PDFs de X", "send all PDFs from X to Trash", .fileType(.fileExtension("pdf"))),
+        ("envie todas as imagens ao Lixo", "delete all images", .fileType(.images)),
+        ("envie os últimos 2 arquivos ao Lixo", "delete the last two files", .recent(2)),
+        ("apague os últimos 3 arquivos de X", "move the last 3 files from X to Trash", .recent(3))
+    ])
+    func trashGroupsPreserveScope(_ portuguese: String, _ english: String, _ selection: FileCommand.Selection) throws {
+        let command = try FileCommand(parsing: portuguese)
+        #expect(command.action == .trash && command.selection == selection)
+        #expect(command.sourceName == (english.contains("from X") ? "X" : nil))
+        #expect(try FileCommand(parsing: english) == command)
+    }
+
+    @Test(arguments: [
+        "delete a and b permanently", "delete all files from X including subfolders",
+        "exclua todos os PDFs da pasta X definitivamente", "exclua a e b e esvazie o Lixo",
+        "apague todos os arquivos de X ou Y", "send a and b from ../X to Trash",
+        "envie todos os arquivos e b.txt ao Lixo", "delete a and move b", "delete all folders",
+        "delete the last 2 files from X recursively", "trash a and b except c"
+    ])
+    func rejectsUnsafeTrashBatches(_ text: String) {
+        #expect(throws: FileCommand.ParseError.self) { try FileCommand(parsing: text) }
     }
 
     @Test func recentSelectionPreservesTheFolders() throws {
@@ -396,8 +434,8 @@ import Testing
         "mova os últimos 999999999999999999999999 downloads para A",
         "copy the latest 2 PDFs to A", "copie os 4 arquivos para A",
         "mova os últimos 3 arquivos baixados de X para Y",
-        "mova os últimos 2 arquivos e a.txt para Y", "move the last 3 files to Trash",
-        "envie os últimos 2 arquivos ao Lixo", "delete the last two files",
+        "mova os últimos 2 arquivos e a.txt para Y", "move the last 3 files to Trash forever",
+        "envie os últimos 0 arquivos ao Lixo", "delete the last two files permanently",
         "renomeie os últimos 4 arquivos para X", "copy the last 2 files from ../A to Y",
         "copy the last 3 files to A or B", "mova os últimos 3 arquivos para A e apague B"
     ])
