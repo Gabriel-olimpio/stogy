@@ -2,6 +2,8 @@
 
 ## Em desenvolvimento
 
+- **Nova ação** permite digitar outro comando na mesma janela após uma operação individual ou em lote, inclusive com falhas parciais. O campo volta vazio e focado. **Concluir** e **Esc** fecham o painel.
+
 - **Envio ao Lixo em lote** por nomes, recência, tipo ou todos os arquivos diretamente na pasta autorizada. A prévia lista cada arquivo e exige confirmação pelo botão destrutivo. O Stogy revalida o lote e cada item, informa falhas parciais e registra cada sucesso no histórico para restauração individual quando possível.
 
 - **Renomeação em lote** por numeração explícita, como `renomeie todos os PDFs de Faculdade para Aula-##`. A prévia mostra cada nome antigo e novo na pasta de origem. A confirmação revalida o lote, preserva as extensões e bloqueia sobrescritas. O histórico permite desfazer cada sucesso individualmente.

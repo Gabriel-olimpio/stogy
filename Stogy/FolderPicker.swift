@@ -768,14 +768,19 @@ final class FolderPicker: ObservableObject {
         }
     }
 
-    func reload() {
-        cancelReview()
+    func clearDestinations(preservingQuery: Bool = false) {
         cancelScan()
         moveError = nil
+        if !preservingQuery { query = "" }
         folders = []
         matches = []
         highlighted = nil
         chosen = nil
+    }
+
+    func reload() {
+        cancelReview()
+        clearDestinations(preservingQuery: true)
         let checkingAccess = screen == .settings
         if checkingAccess { downloadsStatus = nil }
         loading = checkingAccess || !bases.isEmpty

@@ -1,5 +1,6 @@
 import AppKit
 import StogyCore
+import SwiftData
 import Synchronization
 
 @main
@@ -261,9 +262,9 @@ struct PanelSmoke {
         }
         print("OPS-02: seleção parcial por teclado, lista da prévia, Esc, Enter protegido e ⌘Enter OK.")
         print("OPS-01: origem homônima, arquivo parcial, teclado sem Downloads, Esc, origem ausente e colisão OK.")
-        press("\u{1b}", keyCode: 53, in: panel)
-        panel.show()
+        try await newAction(in: panel)
         try await waitForListing(in: panel)
+        precondition(!panel.picker.needsAuthorization && panel.picker.matches.count == 2)
         for natural in [false, true] {
             submit(natural ? "Please rename all PDFs from Física to Aula-##."
                            : "renomeie todos os PDFs de Física para Aula-01, Aula-02...", natural: natural)
@@ -290,6 +291,8 @@ struct PanelSmoke {
                 precondition(errors.isEmpty && plans.allSatisfy { files.fileExists(atPath: $0.paths.destination!.path) })
             }
         }
+        press("\u{1b}", keyCode: 53, in: panel)
+        precondition(!panel.isVisible && picker.transferReview == nil)
         print("OPS-02: renomeação por filtro, escolha de pasta, prévia dos pares, Enter, Esc e ⌘Enter OK.")
     }
 
@@ -1032,6 +1035,40 @@ struct PanelSmoke {
     }
 
     @MainActor
+    static func clickFooter(in panel: SearchPanel, fromRight offset: CGFloat) {
+        panel.contentView?.layoutSubtreeIfNeeded()
+        let buttonCenter = NSPoint(x: panel.frame.width - offset, y: 28)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = NSEvent.mouseEvent(
+                with: type, location: buttonCenter, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                pressure: type == .leftMouseDown ? 1 : 0
+            )!
+            NSApp.postEvent(event, atStart: false)
+        }
+    }
+
+    @MainActor
+    static func newAction(in panel: SearchPanel) async throws {
+        let picker = panel.folderPicker
+        press("\r", keyCode: 36, in: panel, modifiers: .command)
+        precondition(picker.hasResult && !picker.moving)
+        let frame = panel.frame
+        let bases = picker.bases
+        clickFooter(in: panel, fromRight: 64)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while picker.hasResult && .now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(panel.isVisible && panel.isKeyWindow && panel.frame == frame)
+        precondition(picker.screen == .downloads && picker.commandText == nil && picker.transferReview == nil)
+        precondition(picker.matches.isEmpty && picker.highlighted == nil && picker.chosen == nil)
+        precondition(picker.query.isEmpty && picker.moveError == nil && picker.bases == bases)
+        precondition(panel.picker.query.isEmpty && panel.picker.chosen == nil)
+        precondition((panel.firstResponder as? NSTextView)?.string == "")
+        press("\r", keyCode: 36, in: panel, modifiers: .command)
+        precondition(!picker.moving && picker.transferReview == nil)
+    }
+
+    @MainActor
     static func checkNaturalTrash() async throws {
         let files = FileManager.default
         let root = files.homeDirectoryForCurrentUser.appending(path: "StogyAccessTest-\(UUID())")
@@ -1050,8 +1087,13 @@ struct PanelSmoke {
         let suite = "com.stogy.tests.\(UUID())"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        let picker = FolderPicker(defaults: defaults, bookmarks: FolderBookmarkStore(directory: root),
-                                  downloadsAccess: try authorizedDownloads(canonicalDownloads),
+        let access = try authorizedDownloads(canonicalDownloads)
+        let bookmarks = FolderBookmarkStore(directory: root)
+        let history = OperationHistory(fileURL: root.appending(path: "History.store"), bookmarks: bookmarks,
+                                       defaults: defaults, downloadsAccess: access,
+                                       sendToTrash: { _, _ in fatalError("Lixo real indisponível no teste") })
+        let picker = FolderPicker(defaults: defaults, bookmarks: bookmarks,
+                                  downloadsAccess: access, history: history,
                                   sendToTrash: { plan, approved in
             precondition(approved && plan.source.deletingLastPathComponent().path == canonicalDownloads.path)
             return try trashFileRecordingReceipt(plan, approved: approved) { staged in
@@ -1085,19 +1127,7 @@ struct PanelSmoke {
         precondition(picker.transferReview == nil)
 
         try await preview()
-        func clickTrashButton() {
-            panel.contentView?.layoutSubtreeIfNeeded()
-            let buttonCenter = NSPoint(x: panel.frame.width - 85, y: 28)
-            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                let event = NSEvent.mouseEvent(
-                    with: type, location: buttonCenter, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                    windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
-                    pressure: type == .leftMouseDown ? 1 : 0
-                )!
-                NSApp.postEvent(event, atStart: false)
-            }
-        }
-        clickTrashButton()
+        clickFooter(in: panel, fromRight: 85)
         let deadline = Date().addingTimeInterval(2)
         while Date() < deadline {
             if case .completed = picker.transferReview { break }
@@ -1111,13 +1141,13 @@ struct PanelSmoke {
         precondition(preserved == contents)
         print("Enter e ⌘Enter bloqueados. Envio ao Lixo simulado confirmado pelo botão destrutivo.")
 
-        press("\u{1b}", keyCode: 53, in: panel)
         let names = ["Prova.PDF", "Lista 2.pdf"]
         for name in names + ["Manter.txt"] {
             try contents.write(to: canonicalDownloads.appending(path: name))
         }
-        panel.show()
+        try await newAction(in: panel)
         try await waitForListing(in: panel)
+        precondition(Set(panel.picker.matches.map(\.name)) == Set(names + ["Manter.txt"]))
         for (text, count, natural) in [
             ("envie os últimos 5 arquivos ao Lixo", 3, false),
             ("apague todos os arquivos .txt", 1, false),
@@ -1147,7 +1177,7 @@ struct PanelSmoke {
                 precondition(picker.transferReview == nil && plans.allSatisfy { files.fileExists(atPath: $0.paths.source.path) })
             } else {
                 precondition(Set(plans.map { $0.paths.source.lastPathComponent }) == Set(names))
-                clickTrashButton()
+                clickFooter(in: panel, fromRight: 85)
                 let limit = Date().addingTimeInterval(3)
                 while !picker.hasResult && Date() < limit { try await Task.sleep(for: .milliseconds(10)) }
                 guard case .batchCompleted(let sent, let failures) = picker.transferReview else { fatalError("Sem resultado do lote") }
@@ -1157,6 +1187,54 @@ struct PanelSmoke {
             }
         }
         print("T28: prévia de 3/5, filtro singular, Esc, Enter e ⌘Enter protegidos, envio de 2 PDFs só pelo botão OK.")
+
+        // The simulated Trash refuses one name so that the result is partial.
+        let extra = canonicalDownloads.appending(path: "Extra.txt")
+        let kept = canonicalDownloads.appending(path: "Manter.txt")
+        let renamed = canonicalDownloads.appending(path: "Revisado.txt")
+        try contents.write(to: extra)
+        try contents.write(to: mockTrash.appending(path: "Manter.txt"))
+        func submitNext(_ command: String) async throws {
+            try await newAction(in: panel)
+            guard let field = panel.firstResponder as? NSTextView else { fatalError("Campo sem foco") }
+            field.insertText(command, replacementRange: NSRange(location: 0, length: 0))
+            press("\r", keyCode: 36, in: panel)
+            let deadline = ContinuousClock.now + .seconds(3)
+            while .now < deadline {
+                switch picker.transferReview {
+                case .ready, .batchReady: return
+                default: try await Task.sleep(for: .milliseconds(10))
+                }
+            }
+            fatalError("Sem prévia para \(command)")
+        }
+        try await submitNext("envie Extra.txt e Manter.txt ao Lixo")
+        clickFooter(in: panel, fromRight: 85)
+        let limit = ContinuousClock.now + .seconds(3)
+        while !picker.hasResult && .now < limit { try await Task.sleep(for: .milliseconds(10)) }
+        guard case .batchCompleted(_, let failures) = picker.transferReview else { fatalError("Sem resultado parcial") }
+        precondition(failures.count == 1 && failures[kept] != nil)
+        try await submitNext("renomeie Manter.txt para Revisado.txt")
+        guard case .ready(.rename(let plan), _) = picker.transferReview else { fatalError("Plano incorreto") }
+        precondition(plan.source == kept && plan.destination == renamed && !files.fileExists(atPath: renamed.path))
+        press("\r", keyCode: 36, in: panel, modifiers: .command)
+        try await waitForMove(picker)
+        precondition(picker.hasResult && files.fileExists(atPath: renamed.path))
+        let records = try history.open().mainContext.fetch(FetchDescriptor<OperationHistoryEntry>())
+        precondition(records.count == 5 && records.allSatisfy(\.canUndo))
+        for record in records {
+            let preview = try await history.prepareUndo(for: record)
+            switch preview.operation {
+            case .trash(let undo): precondition(undo.destination.path == record.sourcePath)
+            case .rename(let undo): precondition(undo.source == renamed && undo.destination == kept)
+            default: fatalError("Histórico associado à operação errada")
+            }
+        }
+        clickFooter(in: panel, fromRight: 160)
+        let closeDeadline = ContinuousClock.now + .seconds(3)
+        while panel.isVisible && .now < closeDeadline { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(!panel.isVisible)
+        print("T22: Nova ação após sucesso e falha parcial, foco, nova prévia, histórico, desfazer e Concluir OK.")
     }
 
     @MainActor

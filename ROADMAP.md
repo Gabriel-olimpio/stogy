@@ -218,6 +218,16 @@ Em **⌥Enter**, o interpretador reconhece verbos, expressões de cortesia e con
 - Para revisar sem executar, autorize uma pasta temporária chamada `Aulas` com `A.pdf`, `B.PDF`, `C.txt` e uma subpasta com outro PDF fictício. Digite `envie todos os PDFs de Aulas ao Lixo`. Confira os dois PDFs diretos e o botão **Enviar 2 arquivos ao Lixo**. Pressione ⌘Enter e confira que a revisão permanece aberta. Cancele com Esc.
 - Próximo incremento sugerido após validação do OPS-02. UX-01 permite iniciar uma nova ação após o resultado sem fechar o launcher.
 
+### UX-01 · Nova ação sem fechar o launcher
+
+- O rodapé de resultado só oferecia **Concluir**, que dispensava o painel. Agora **Nova ação** volta à entrada na mesma janela após sucesso individual, lote ou resultado parcial. **Concluir** e Esc continuam fechando o painel. Erros antes da execução permitem editar o pedido.
+- `SearchPanel.startNewAction()` reaproveita a abertura do launcher sem reposicionar a janela visível. `DownloadPicker.reload` atualiza a lista e limpa a seleção. `setScreen(.downloads)` descarta a revisão, usa `FolderPicker.clearDestinations` para remover filtros e candidatos e solicita o foco com [NSWindow.makeFirstResponder](https://developer.apple.com/documentation/appkit/nswindow/makefirstresponder%28_%3A%29). As autorizações e o histórico permanecem. A próxima operação exige nova prévia e confirmação.
+- T22 em `PanelSmoke` verificou por cliques a mesma janela ativa, posição e tamanho preservados, campo vazio pronto para digitação e Downloads atualizado. A primeira rodada esperava nova autorização apesar de o teste já ter autorizado Downloads. Corrigida a asserção para exigir os dois arquivos da pasta sem solicitar acesso. Duas rodadas completas do painel passaram, a última também com Esc no resultado e ⌘Enter sem repetir o plano anterior.
+- Após um envio parcial de 1 de 2 itens ao Lixo simulado, o arquivo que permaneceu na origem foi renomeado com prévia e confirmação próprias. A sequência gerou cinco registros de sucesso. As prévias de desfazer foram conferidas por arquivo. **Concluir** fechou o painel.
+- Validação no macOS 27.3 com Xcode 27.2. `xcrun swift test --package-path StogyCore` passou em 106 testes de seis suítes. `xcodebuild` Debug aprovado com App Sandbox e bookmarks na assinatura. As seis integrações do README passaram em executáveis separados, usando arquivos fictícios temporários e Lixo simulado. Sem testar o microfone ou o Foundation Models real.
+- Verificação manual sugerida no app assinado. Autorize uma pasta temporária chamada `Aulas` com dois arquivos fictícios. Confirme `renomeie A.txt de Aulas para Aula.txt`. Clique em **Nova ação** e digite `renomeie B.txt de Aulas para Lista.txt` sem clicar no campo. Verifique o par de nomes, confirme e use **Concluir**. Confira os dois registros no histórico.
+- Próximo incremento sugerido após validação deste fluxo é o UX-02, com atalhos por estado, proteção contra repetição e indicações no rodapé.
+
 ### Checklist para lançar a v1.0 no GitHub
 
 - [ ] Ajustar a versão do app para `1.0.0` e identificar o commit exato usado para gerar o binário validado.

@@ -136,6 +136,8 @@ O fluxo de linguagem natural para mover, copiar, renomear ou enviar um arquivo a
 
 ### 3.6 Result / Error
 
+No resultado individual ou em lote, inclusive parcial, mostrar **Nova ação** como botão principal à direita e **Concluir** como secundário. Concluir e Esc fecham o painel. Nova ação mantém a janela na mesma posição, limpa comando, candidatos, plano e erros da operação, atualiza Downloads e devolve o foco ao campo vazio. Preservar permissões e histórico. Nunca repetir a operação anterior. Durante a execução, manter apenas o progresso. Em falhas antes do resultado, preservar a opção de editar o pedido.
+
 Sucesso: “4 arquivos movidos”, destino, botão fechar, opção desfazer apenas se suportada. Falha parcial: “3 de 4 arquivos movidos”, com lista de falhas e motivos; não esconder sucessos nem mostrar sucesso global. Erros de permissão devem indicar como autorizar a pasta. Desfazer tem seu próprio plano e confirmação.
 
 ### 3.7 History / Settings

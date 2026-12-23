@@ -176,6 +176,12 @@ Na versão em desenvolvimento, o Stogy reconhece pedidos comuns nos dois idiomas
 
 Para ditar, ative o [Ditado do macOS](https://support.apple.com/pt-br/guide/mac-help/mh40584/mac) em **Ajustes do Sistema → Teclado** e use o atalho do sistema com o campo do Stogy focado. Encerre o ditado, confira o texto e peça a interpretação.
 
+### Iniciar outra ação
+
+Após uma operação individual ou em lote, clique em **Nova ação** para continuar na mesma janela. O Stogy atualiza Downloads e deixa o campo vazio e pronto para digitar. Cada novo pedido passa por sua própria prévia e confirmação.
+
+Se parte do lote falhar, confira os motivos antes de sair do resultado. **Nova ação** não repete os itens que falharam. O histórico mantém as operações concluídas e as pastas continuam autorizadas. Para fechar o painel, use **Concluir** ou **Esc**.
+
 ### Consultar o histórico e desfazer
 
 Abra **Histórico…** no menu do Stogy e expanda uma operação para ver seus caminhos. Quando o registro contém os dados de revalidação, você pode devolver um arquivo movido, enviar somente a cópia ao Lixo, restaurar o nome de um arquivo ou recuperar um item do Lixo. Cada ação tem sua própria prévia e confirmação. Se o arquivo tiver mudado ou o destino estiver ocupado, a restauração pode ser bloqueada.

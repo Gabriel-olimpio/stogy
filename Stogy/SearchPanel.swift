@@ -65,6 +65,7 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
             authorizeDownloads: { [weak self] in self?.chooseDownloads() },
             authorizeMissingFolder: { [weak self] in self?.chooseMissingFolder() },
             goBack: { [weak self] in self?.goBack() },
+            newAction: { [weak self] in self?.startNewAction() },
             advance: { [weak self] in self?.advanceSelection() },
             interpret: { [weak self] in self?.interpretSelection() },
             confirmTransfer: { [weak self] in self?.folderPicker.confirmReview() },
@@ -77,11 +78,16 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
         initialFirstResponder = searchField
     }
 
+    private func startNewAction() {
+        guard !folderPicker.moving, !isVisible || folderPicker.hasResult else { return }
+        picker.reload(using: folderPicker.downloadsAccess)
+        setScreen(.downloads)
+    }
+
     func show() {
         guard folderDialog == nil, conflictAlert == nil else { return }
         if !isVisible, !folderPicker.moving {
-            picker.reload(using: folderPicker.downloadsAccess)
-            setScreen(.downloads)
+            startNewAction()
             center()
         }
         contentView?.layoutSubtreeIfNeeded()
@@ -523,7 +529,7 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
         let (prompt, query): (String, String)
         switch screen {
         case .downloads:
-            folderPicker.cancelScan()
+            folderPicker.clearDestinations()
             (prompt, query) = ("Digite um comando ou busque em Downloads", picker.query)
         case .authorizedFiles:
             folderPicker.cancelScan()
@@ -612,6 +618,7 @@ private struct SearchContent: View {
     let authorizeDownloads: () -> Void
     let authorizeMissingFolder: () -> Void
     let goBack: () -> Void
+    let newAction: () -> Void
     let advance: () -> Void
     let interpret: () -> Void
     let confirmTransfer: () -> Void
@@ -865,7 +872,11 @@ private struct SearchContent: View {
             } else if folderPicker.hasResult {
                 Spacer()
                 Button("Concluir", action: goBack)
+                    .buttonStyle(LauncherButtonStyle())
+                    .accessibilityHint("Fecha o painel. Pressione Escape")
+                Button("Nova ação", action: newAction)
                     .buttonStyle(LauncherButtonStyle(kind: .primary))
+                    .accessibilityHint("Limpa o comando e volta ao campo de entrada")
             } else {
                 let backTitle = folderPicker.commandText == nil ? "Voltar" : "Editar comando"
                 Button(action: goBack) {
