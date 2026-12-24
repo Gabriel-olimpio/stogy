@@ -41,6 +41,33 @@ No menu do Stogy, abra **Configurar pastas… → Adicionar pastas…** e seleci
 
 ## Como usar
 
+### Atalhos do launcher
+
+Na versão em desenvolvimento, os atalhos aparecem junto às ações disponíveis. O símbolo **↵** representa Return ou Enter do teclado numérico.
+
+| Onde | Atalho | Ação |
+|---|---|---|
+| Entrada | **Enter** | Revisar comando escrito ou selecionar um arquivo |
+| Entrada | **⌥Enter** | Interpretar um pedido em linguagem natural |
+| Entrada | **⌘F** | Buscar nas pastas autorizadas |
+| Seleção, configuração, prévia ou resultado com caminho | **⌘I** | Consultar os caminhos completos |
+| Caminhos completos | **Esc** | Voltar à mesma tela sem executar |
+| Entrada | **⌘,** | Configurar pastas |
+| Configuração ou pasta ausente | **⌘O** | Abrir o seletor de pastas |
+| Lista ou escolha entre candidatos | **↑/↓** e **Enter** | Navegar e escolher o item destacado |
+| Prévia de mover, copiar ou renomear | **⌘Enter** | Confirmar a operação revisada |
+| Resultado individual ou em lote | **Enter** | Iniciar uma nova ação |
+| Entrada ou resultado | **Esc** | Fechar o painel |
+| Busca, escolha ou prévia | **Esc** | Voltar sem executar |
+
+Solte Enter antes de usar ⌘Enter para confirmar. Segurar Enter não confirma uma prévia nem repete a operação. O envio ao Lixo exige o botão destrutivo. Durante a execução, aguarde o resultado.
+
+### Conferir os caminhos antes de confirmar
+
+A prévia de um lote mostra as pastas comuns uma vez, acima dos arquivos. Por exemplo, `Originais → Entregas`. Se duas pastas se chamam `Física`, a lista mostra também a pasta que diferencia uma da outra.
+
+Use **⌘I** ou **Ver caminhos** para conferir a localização do item destacado. Na prévia, confira a origem e o destino de cada arquivo. Para envios ao Lixo, o destino aparece como **Lixo do macOS**. Use as setas para ler o texto e **Esc** para voltar à seleção ou à prévia. A confirmação fica bloqueada enquanto os detalhes estão abertos.
+
 ### Gerenciar o acesso às pastas
 
 Na versão em desenvolvimento, abra **Configurar pastas…** no menu ou no launcher.
@@ -170,7 +197,7 @@ A confirmação revalida a seleção inteira antes de começar e cada item na ho
 
 ### Ditar ou escrever em linguagem natural
 
-Digite um pedido como `Quero guardar Receita.pdf na pasta Bolos.` ou `Please move Receita.pdf from Aulas to Bolos.` e pressione **⌥Enter** ou clique em **Interpretar pedido**.
+Digite um pedido como `Quero guardar Receita.pdf na pasta Bolos.` ou `Please move Receita.pdf from Aulas to Bolos.` e pressione **⌥Enter** ou clique em **Interpretar**.
 
 Na versão em desenvolvimento, o Stogy reconhece pedidos comuns nos dois idiomas mesmo sem Apple Intelligence. Use aspas para nomes com conectivos, como `Please copy "Road to Rome.pdf" into "Arte e Cultura".` Quando a frase foge das formas conhecidas, o Stogy pode consultar o modelo local da Apple. Se faltar informação ou o modelo estiver indisponível, use **Esc** e reformule com **Enter**. A prévia e a confirmação são as mesmas nos dois casos.
 
@@ -178,7 +205,7 @@ Para ditar, ative o [Ditado do macOS](https://support.apple.com/pt-br/guide/mac-
 
 ### Iniciar outra ação
 
-Após uma operação individual ou em lote, clique em **Nova ação** para continuar na mesma janela. O Stogy atualiza Downloads e deixa o campo vazio e pronto para digitar. Cada novo pedido passa por sua própria prévia e confirmação.
+Após uma operação individual ou em lote, pressione **Enter** ou clique em **Nova ação** para continuar na mesma janela. O Stogy atualiza Downloads e deixa o campo vazio e pronto para digitar. Cada novo pedido passa por sua própria prévia e confirmação.
 
 Se parte do lote falhar, confira os motivos antes de sair do resultado. **Nova ação** não repete os itens que falharam. O histórico mantém as operações concluídas e as pastas continuam autorizadas. Para fechar o painel, use **Concluir** ou **Esc**.
 

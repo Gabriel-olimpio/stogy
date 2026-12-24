@@ -124,9 +124,13 @@ final class FolderPicker: ObservableObject {
     }
 
     @Published var screen: Screen = .downloads
+    @Published var pathDetails: PathDetails?
     @Published private(set) var bases: [FolderBase]
     @Published private(set) var unavailable: Set<UUID> = []
-    @Published private(set) var matches: [DestinationFolder] = []
+    @Published private(set) var matches: [DestinationFolder] = [] {
+        didSet { parents = PathSummary.folders(matches.map { $0.url.deletingLastPathComponent() }) }
+    }
+    private(set) var parents: [URL: String] = [:]
     @Published private(set) var loading = false
     @Published var highlighted: String?
     @Published var chosen: DestinationFolder?
@@ -454,7 +458,7 @@ final class FolderPicker: ObservableObject {
     }
 
     func confirmReview(destructive: Bool = false) {
-        guard screen == .destinations, !loading, !moving else { return }
+        guard screen == .destinations, !loading, !moving, pathDetails == nil else { return }
         let plans: [ReviewedTransfer]
         let sourceID: UUID?
         switch transferReview {
@@ -863,11 +867,12 @@ struct SourceResults: View {
                         Button {
                             picker.highlighted = file.url.path
                         } label: {
-                            LauncherRow(icon: "doc", title: file.name, detail: file.url.path,
+                            LauncherRow(icon: "doc", title: file.name, detail: PathSummary.folder(file.url.deletingLastPathComponent()),
                                         selected: selected, wrapsText: true)
                         }
                         .buttonStyle(.plain)
                         .help(file.url.path)
+                        .accessibilityValue(file.url.path)
                         .accessibilityAddTraits(selected ? .isSelected : [])
                         .id(file.url.path)
                     }
@@ -925,7 +930,7 @@ struct DestinationResults: View {
                         LazyVStack(alignment: .leading, spacing: 8) {
                             LauncherLabel(text: "Pastas autorizadas")
                             ForEach(picker.matches) { folder in
-                                row(for: folder)
+                                row(for: folder, parent: picker.parents[folder.url.deletingLastPathComponent()])
                             }
                         }
                         .padding(.horizontal, 18)
@@ -951,15 +956,16 @@ struct DestinationResults: View {
         return "Nenhuma pasta corresponde à busca."
     }
 
-    private func row(for folder: DestinationFolder) -> some View {
+    private func row(for folder: DestinationFolder, parent: String?) -> some View {
         let selected = folder.id == picker.highlighted
         return Button {
             picker.highlighted = folder.id
         } label: {
-            LauncherRow(icon: "folder.fill", title: folder.name, detail: folder.path,
+            LauncherRow(icon: "folder.fill", title: folder.name, detail: parent,
                         selected: selected, wrapsText: true)
         }
         .help(folder.path)
+        .accessibilityValue(folder.path)
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .id(folder.id)
@@ -971,6 +977,7 @@ struct FolderSettings: View {
     let selectFolder: (UUID?) -> Void
     let authorizeDownloads: () -> Void
     let done: () -> Void
+    let showPaths: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
@@ -996,8 +1003,9 @@ struct FolderSettings: View {
                     Text("A busca inclui subpastas. Revogar preserva os arquivos. Uma pasta ainda pode ser acessada por outra autorização que a inclua.")
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
+                    let parents = PathSummary.folders(picker.bases.map { URL(filePath: $0.path, directoryHint: .isDirectory).deletingLastPathComponent() })
                     ForEach(picker.bases) { base in
-                        folderRow(base)
+                        folderRow(base, parents: parents)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1005,14 +1013,14 @@ struct FolderSettings: View {
             }
             Divider().opacity(0.6)
             HStack {
-                Button("Voltar", action: done).buttonStyle(LauncherButtonStyle())
+                LauncherShortcutButton(title: "Voltar", key: .escape, action: done)
                 Spacer()
-                Button {
-                    selectFolder(nil)
-                } label: {
-                    Label("Adicionar pastas…", systemImage: "plus")
+                if !picker.bases.isEmpty || picker.downloadsStatus == .available {
+                    LauncherShortcutButton(title: "Ver caminhos", key: .paths, action: showPaths)
                 }
-                .buttonStyle(LauncherButtonStyle(kind: .primary))
+                LauncherShortcutButton(title: "Adicionar pastas…", key: .open, primary: true) {
+                    selectFolder(nil)
+                }
                 .help("Escolher uma ou mais pastas no macOS (⌘O)")
             }
             .padding(.horizontal, 18)
@@ -1055,14 +1063,15 @@ struct FolderSettings: View {
         .modifier(LauncherSurface())
     }
 
-    private func folderRow(_ base: FolderBase) -> some View {
+    private func folderRow(_ base: FolderBase, parents: [URL: String]) -> some View {
+        let url = URL(filePath: base.path, directoryHint: .isDirectory)
         let unavailable = picker.unavailable.contains(base.id)
         return HStack(spacing: 10) {
             LauncherGlyph(symbol: "folder.fill", tone: .accent)
             VStack(alignment: .leading, spacing: 3) {
-                Text(URL(fileURLWithPath: base.path).lastPathComponent)
+                Text(url.lastPathComponent)
                     .font(.system(size: 13, weight: .medium))
-                Text(base.path)
+                Text(parents[url.deletingLastPathComponent()] ?? base.path)
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                 if unavailable || !base.allowsWriting {
@@ -1071,9 +1080,10 @@ struct FolderSettings: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .lineLimit(2)
-            .truncationMode(.middle)
+            .fixedSize(horizontal: false, vertical: true)
             .help(base.path)
+            .accessibilityElement(children: .combine)
+            .accessibilityValue(base.path)
             Spacer(minLength: 4)
             if (!base.allowsWriting || unavailable) && base.path.hasPrefix("/") {
                 Button("Reautorizar…") { selectFolder(base.id) }

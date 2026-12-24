@@ -2,6 +2,10 @@
 
 ## Em desenvolvimento
 
+- **Caminhos compactos** nas buscas, nas pastas autorizadas e nas prévias. Pastas homônimas ganham contexto e lotes mostram as pastas comuns uma única vez. **⌘I** abre os caminhos completos e **Esc** volta sem confirmar.
+
+- **Navegação pelo teclado** com atalhos visíveis no launcher. Return ou Enter numérico inicia uma nova ação no resultado, inclusive parcial. Segurar Enter ou Esc não avança por várias telas. A prévia e a confirmação continuam separadas, com botão obrigatório para o Lixo.
+
 - **Nova ação** permite digitar outro comando na mesma janela após uma operação individual ou em lote, inclusive com falhas parciais. O campo volta vazio e focado. **Concluir** e **Esc** fecham o painel.
 
 - **Envio ao Lixo em lote** por nomes, recência, tipo ou todos os arquivos diretamente na pasta autorizada. A prévia lista cada arquivo e exige confirmação pelo botão destrutivo. O Stogy revalida o lote e cada item, informa falhas parciais e registra cada sucesso no histórico para restauração individual quando possível.

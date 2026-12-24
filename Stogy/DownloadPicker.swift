@@ -88,6 +88,7 @@ final class DownloadPicker: ObservableObject {
 struct DownloadResults: View {
     @ObservedObject var picker: DownloadPicker
     let useExample: (FileCommand.Action) -> Void
+    let showPaths: () -> Void
 
     var body: some View {
         ScrollViewReader { scroll in
@@ -95,9 +96,19 @@ struct DownloadResults: View {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     if picker.query.isEmpty {
                         examples
-                        LauncherLabel(text: "Downloads").padding(.top, 8)
-                    } else if !picker.matches.isEmpty {
-                        LauncherLabel(text: "Arquivos encontrados")
+                    }
+                    if picker.query.isEmpty || !picker.matches.isEmpty {
+                        HStack {
+                            LauncherLabel(text: picker.query.isEmpty ? "Downloads" : "Arquivos encontrados")
+                            Spacer()
+                            if picker.highlighted != nil {
+                                Button("Ver caminho  ⌘I", action: showPaths)
+                                    .buttonStyle(.link)
+                                    .font(.caption)
+                                    .accessibilityLabel("Ver caminho do arquivo selecionado")
+                                    .accessibilityHint("Pressione Comando e I")
+                            }
+                        }
                     }
                     if picker.matches.isEmpty {
                         Text(picker.message)
@@ -151,7 +162,9 @@ struct DownloadResults: View {
             LauncherRow(icon: "doc", title: file.name, selected: selected)
         }
         .buttonStyle(.plain)
-        .help(file.name)
+        .help(file.url.path)
+        .accessibilityValue(file.url.path)
+        .accessibilityHint("Pressione Comando e I para consultar o caminho do arquivo selecionado")
         .accessibilityAddTraits(selected ? .isSelected : [])
         .id(file.id)
     }

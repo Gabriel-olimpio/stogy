@@ -49,7 +49,50 @@ struct PanelSmoke {
     }
 
     @MainActor
+    static func checkPaths(in panel: SearchPanel, containing expected: [String]) async throws {
+        let picker = panel.folderPicker
+        let command = picker.commandText
+        let selection = picker.highlighted
+        let text = (panel.firstResponder as? NSTextView)?.string
+        press("i", keyCode: 34, in: panel, modifiers: .command, repeating: true)
+        precondition(picker.pathDetails == nil)
+        press("i", keyCode: 34, in: panel, modifiers: .command)
+        let sheet = try await waitForSheet(in: panel)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !(sheet.firstResponder is NSTextView) && .now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        guard let reader = sheet.firstResponder as? NSTextView else { fatalError("Detalhes sem foco") }
+        precondition(!reader.isEditable && reader.isSelectable && expected.allSatisfy { reader.string.contains($0) })
+        precondition(reader.string == picker.pathDetails?.text)
+        press("\r", keyCode: 36, in: panel, modifiers: .command)
+        picker.confirmReview()
+        picker.confirmReview(destructive: true)
+        precondition(!picker.moving)
+        press("\u{1b}", keyCode: 53, in: sheet)
+        let closeDeadline = ContinuousClock.now + .seconds(3)
+        while (panel.attachedSheet != nil || !panel.isKeyWindow || picker.pathDetails != nil) && .now < closeDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        precondition(panel.attachedSheet == nil && panel.isKeyWindow && picker.pathDetails == nil, "Esc não voltou à revisão")
+        precondition(picker.commandText == command && picker.highlighted == selection)
+        if let text { precondition((panel.firstResponder as? NSTextView)?.string == text) }
+    }
+
+    @MainActor
     static func checkExplicitOrigin() async throws {
+        // Synthetic volume paths exercise presentation only, without opening these locations.
+        let drive = URL(filePath: "/Volumes/Disco A/Curso/2026/Aulas", directoryHint: .isDirectory)
+        let other = URL(filePath: "/Volumes/Disco B/Curso/2026/Aulas", directoryHint: .isDirectory)
+        let labels = PathSummary.folders([drive, other])
+        precondition(labels[drive]?.contains("Disco A") == true && labels[other]?.contains("Disco B") == true)
+        let paths = ["Turma A", "Turma B"].map {
+            URL(filePath: "/Users/Teste/\($0)/Curso/2026/Aulas", directoryHint: .isDirectory)
+        }
+        let siblings = paths.map { $0.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent() }
+        precondition(Set(PathSummary.folders(siblings).values) == ["Turma A", "Turma B"])
+        let names = PathSummary.folders(paths)
+        precondition(names[paths[0]]?.contains("Turma A") == true && names[paths[1]]?.contains("Turma B") == true)
+        precondition(!names.values.joined().contains("/Users"))
+
         let files = FileManager.default
         let root = files.homeDirectoryForCurrentUser.appending(path: "StogyOriginTest-\(UUID())")
         try files.createDirectory(at: root, withIntermediateDirectories: false)
@@ -97,6 +140,9 @@ struct PanelSmoke {
         guard case .choosingOrigin = picker.transferReview else { fatalError("Origem ambígua confirmada") }
         press("\u{F700}", keyCode: 126, in: panel)
         let selected = picker.matches.last!
+        try await checkPaths(in: panel, containing: [selected.path])
+        press("\r", keyCode: 36, in: panel, repeating: true)
+        guard case .choosingOrigin = picker.transferReview else { fatalError("Repetição escolheu a origem") }
         press("\r", keyCode: 36, in: panel)
         try await wait("Escolha de arquivo") { if case .choosingSource = picker.transferReview { return true }; return false }
         guard case .choosingSource(_, let candidates, _) = picker.transferReview else { fatalError("Faltou seleção") }
@@ -108,6 +154,7 @@ struct PanelSmoke {
         guard case .ready(.copy(let copy, _), let id) = picker.transferReview else { fatalError("Faltou prévia") }
         precondition(id == selected.baseID && copy.source == candidates[0].url)
         precondition(copy.destination.deletingLastPathComponent().path == output.path)
+        try await checkPaths(in: panel, containing: [copy.source.path, copy.destination.path])
         press("\r", keyCode: 36, in: panel)
         press("\u{1b}", keyCode: 53, in: panel)
         precondition(!files.fileExists(atPath: copy.destination.path))
@@ -247,6 +294,9 @@ struct PanelSmoke {
             try await wait("Revisão do lote") { if case .batchReady = picker.transferReview { return true }; return false }
             guard case .batchReady(let plans, _, _) = picker.transferReview else { fatalError("Sem prévia") }
             precondition(plans.map { $0.paths.source.path } == [newFile.path, options[0].url.path])
+            if natural {
+                try await checkPaths(in: panel, containing: plans.flatMap { [$0.paths.source.path, $0.paths.destination!.path] })
+            }
             press("\r", keyCode: 36, in: panel)
             guard case .batchReady = picker.transferReview else { fatalError("Enter confirmou o lote") }
             if !natural {
@@ -262,7 +312,7 @@ struct PanelSmoke {
         }
         print("OPS-02: seleção parcial por teclado, lista da prévia, Esc, Enter protegido e ⌘Enter OK.")
         print("OPS-01: origem homônima, arquivo parcial, teclado sem Downloads, Esc, origem ausente e colisão OK.")
-        try await newAction(in: panel)
+        try await newAction(in: panel, keyCode: 36)
         try await waitForListing(in: panel)
         precondition(!panel.picker.needsAuthorization && panel.picker.matches.count == 2)
         for natural in [false, true] {
@@ -345,6 +395,7 @@ struct PanelSmoke {
         panel.showFolderSettings()
         try await wait { !picker.loading }
         precondition(picker.downloadsStatus == .available && picker.unavailable.isEmpty)
+        try await checkPaths(in: panel, containing: [personal.path, work.path, downloads.path])
         try await cancelSelector(multiple: true)
         precondition(picker.bases == first.bases)
         let base = picker.bases.first { $0.path == personal.path }!
@@ -526,6 +577,7 @@ struct PanelSmoke {
             press("e", keyCode: 14, in: panel)
             precondition(editor.string == "e")
             precondition(panel.picker.matches.map(\.name) == ["Relatório.pdf"])
+            if cycle == 1 { try await checkPaths(in: panel, containing: [panel.picker.matches[0].url.path]) }
             press("\r", keyCode: 36, in: panel)
             precondition(panel.picker.chosen?.name == "Relatório.pdf")
             precondition(folderPicker.screen == .destinations && folderPicker.query.isEmpty)
@@ -542,6 +594,9 @@ struct PanelSmoke {
             press("\u{1b}", keyCode: 53, in: panel)
             precondition(panel.isVisible && folderPicker.screen == .downloads && panel.picker.chosen == nil)
             precondition((panel.firstResponder as? NSTextView)?.string == "e")
+            press("\u{1b}", keyCode: 53, in: panel, repeating: true)
+            press("\r", keyCode: 36, in: panel, repeating: true)
+            precondition(panel.isVisible && folderPicker.screen == .downloads)
             if cycle == 2 {
                 precondition(panel.makeFirstResponder(nil))
             }
@@ -563,14 +618,24 @@ struct PanelSmoke {
             if case .ready = folderPicker.transferReview { break }
             try await Task.sleep(for: .milliseconds(10))
         }
-        guard case .ready = folderPicker.transferReview else {
+        guard case .ready(.rename(let paths), _) = folderPicker.transferReview else {
             fatalError("Prévia de renomeação indisponível: \(String(describing: folderPicker.transferReview))")
         }
+        try await checkPaths(in: panel, containing: [paths.source.path, paths.destination.path])
         panel.contentView?.layoutSubtreeIfNeeded()
         precondition(panel.frame.size == initialSize, "A prévia redimensionou o painel")
         press("\u{1b}", keyCode: 53, in: panel)
         press("\u{1b}", keyCode: 53, in: panel)
         print("Prévia de renomeação preservou o tamanho do painel")
+
+        panel.show()
+        press(",", keyCode: 43, in: panel, modifiers: .command, repeating: true)
+        precondition(folderPicker.screen == .downloads)
+        press(",", keyCode: 43, in: panel, modifiers: .command)
+        precondition(folderPicker.screen == .settings)
+        press("\u{1b}", keyCode: 53, in: panel)
+        precondition(folderPicker.screen == .downloads && panel.firstResponder is NSTextView)
+        press("\u{1b}", keyCode: 53, in: panel)
 
         panel.show()
         try await waitForListing(in: panel)
@@ -947,7 +1012,14 @@ struct PanelSmoke {
         precondition(plan.action == .rename && plan.paths.destination?.path == destination.path)
         press("\r", keyCode: 36, in: panel)
         precondition(files.fileExists(atPath: original.path) && !files.fileExists(atPath: destination.path))
-        picker.confirmReview()
+        press("\r", keyCode: 36, in: panel, modifiers: .command, repeating: true)
+        guard case .ready = picker.transferReview else { fatalError("Repetição confirmou o plano") }
+        press("\r", keyCode: 36, in: panel, modifiers: .command)
+        precondition(picker.moving)
+        press("\r", keyCode: 36, in: panel, modifiers: .command)
+        press("\r", keyCode: 36, in: panel)
+        press("\u{1b}", keyCode: 53, in: panel)
+        precondition(picker.moving && panel.isVisible)
         let executionDeadline = ContinuousClock.now + .seconds(3)
         while .now < executionDeadline {
             if case .completed = picker.transferReview { break }
@@ -957,6 +1029,31 @@ struct PanelSmoke {
         let renamed = try Data(contentsOf: destination)
         precondition(renamed == contents && !files.fileExists(atPath: original.path))
         print("Entrada de texto do macOS: composição, transcrição editável, prévia e confirmação validadas.")
+
+        try await newAction(in: panel, keyCode: 36)
+        try await waitForListing(in: panel)
+        press("\r", keyCode: 36, in: panel, repeating: true)
+        precondition(picker.screen == .downloads && panel.picker.chosen == nil)
+        guard let next = panel.firstResponder as? NSTextView else { fatalError("Sem foco após Enter") }
+        let secondCommand = "renomeie \(destination.lastPathComponent) para \(original.lastPathComponent)"
+        next.insertText(secondCommand, replacementRange: NSRange(location: 0, length: 0))
+        press("\r", keyCode: 36, in: panel, modifiers: .option, repeating: true)
+        precondition(picker.transferReview == nil)
+        press("\r", keyCode: 36, in: panel)
+        let reviewDeadline = ContinuousClock.now + .seconds(3)
+        while .now < reviewDeadline {
+            if case .ready = picker.transferReview { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard case .ready(.rename(let second), _) = picker.transferReview else { fatalError("Sem segunda prévia") }
+        precondition(second.source.path == destination.path && second.destination.path == original.path)
+        press("\r", keyCode: 36, in: panel)
+        precondition(!picker.moving && !files.fileExists(atPath: original.path))
+        press("\u{3}", keyCode: 76, in: panel, modifiers: .command)
+        try await waitForMove(picker)
+        precondition(picker.hasResult && files.fileExists(atPath: original.path))
+        try await newAction(in: panel, keyCode: 76)
+        print("T19–T22: dois comandos sem mouse, confirmação distinta, bloqueio de repetição, Enter e teclado numérico OK.")
     }
 
     @MainActor
@@ -969,7 +1066,8 @@ struct PanelSmoke {
         defer { free(canonicalPath) }
         let fixture = URL(fileURLWithPath: String(cString: canonicalPath), isDirectory: true)
         let authorized = fixture.appending(path: "Autorizada", directoryHint: .isDirectory)
-        let nested = authorized.appending(path: "Subpasta", directoryHint: .isDirectory)
+        let deep = String(repeating: "Semestre de engenharia ", count: 6)
+        let nested = authorized.appending(path: deep).appending(path: "Subpasta", directoryHint: .isDirectory)
         let outside = fixture.appending(path: "Fora", directoryHint: .isDirectory)
         let downloads = fixture.appending(path: "Downloads", directoryHint: .isDirectory)
         for directory in [nested, outside, downloads] {
@@ -998,6 +1096,8 @@ struct PanelSmoke {
         defer { panel.orderOut(nil) }
 
         panel.show()
+        press("f", keyCode: 3, in: panel, modifiers: .command, repeating: true)
+        precondition(picker.screen == .downloads)
         press("f", keyCode: 3, in: panel, modifiers: .command)
         precondition(picker.screen == .authorizedFiles)
         guard let editor = panel.firstResponder as? NSTextView else { fatalError("Busca sem foco") }
@@ -1009,7 +1109,11 @@ struct PanelSmoke {
         precondition(Set(panel.fileSearch.matches.map { $0.id.path }) == [original.path, duplicateName.path])
         precondition(panel.fileSearch.matches.count == 2)
 
+        panel.fileSearch.highlighted = panel.fileSearch.matches.first { $0.id.path == duplicateName.path }?.id
+        try await checkPaths(in: panel, containing: [duplicateName.path])
         panel.fileSearch.highlighted = panel.fileSearch.matches.first { $0.id.path == original.path }?.id
+        try await checkPaths(in: panel, containing: [original.path])
+        precondition(revealed.withLock { $0.isEmpty })
         press("\r", keyCode: 36, in: panel)
         let revealDeadline = ContinuousClock.now + .seconds(3)
         while revealed.withLock({ $0.isEmpty }), .now < revealDeadline { try await Task.sleep(for: .milliseconds(10)) }
@@ -1049,13 +1153,21 @@ struct PanelSmoke {
     }
 
     @MainActor
-    static func newAction(in panel: SearchPanel) async throws {
+    static func newAction(in panel: SearchPanel, keyCode: UInt16? = nil) async throws {
         let picker = panel.folderPicker
+        press("\r", keyCode: 36, in: panel, repeating: true)
+        press("\u{3}", keyCode: 76, in: panel, repeating: true)
+        press("\r", keyCode: 36, in: panel, modifiers: .option)
+        press("\r", keyCode: 36, in: panel, modifiers: .shift)
         press("\r", keyCode: 36, in: panel, modifiers: .command)
         precondition(picker.hasResult && !picker.moving)
         let frame = panel.frame
         let bases = picker.bases
-        clickFooter(in: panel, fromRight: 64)
+        if let keyCode {
+            press(keyCode == 76 ? "\u{3}" : "\r", keyCode: keyCode, in: panel)
+        } else {
+            clickFooter(in: panel, fromRight: 64)
+        }
         let deadline = ContinuousClock.now + .seconds(3)
         while picker.hasResult && .now < deadline { try await Task.sleep(for: .milliseconds(10)) }
         precondition(panel.isVisible && panel.isKeyWindow && panel.frame == frame)
@@ -1120,6 +1232,8 @@ struct PanelSmoke {
         }
 
         try await preview()
+        try await checkPaths(in: panel, containing: [source.path, "Lixo do macOS"])
+        print("T26: volumes simulados, homônimos, busca, prévias, lote, foco, ⌘I e Esc OK.")
         press("\r", keyCode: 36, in: panel)
         press("\r", keyCode: 36, in: panel, modifiers: .command)
         precondition(files.fileExists(atPath: source.path) && !files.fileExists(atPath: trashed.path))
@@ -1195,7 +1309,7 @@ struct PanelSmoke {
         try contents.write(to: extra)
         try contents.write(to: mockTrash.appending(path: "Manter.txt"))
         func submitNext(_ command: String) async throws {
-            try await newAction(in: panel)
+            try await newAction(in: panel, keyCode: 36)
             guard let field = panel.firstResponder as? NSTextView else { fatalError("Campo sem foco") }
             field.insertText(command, replacementRange: NSRange(location: 0, length: 0))
             press("\r", keyCode: 36, in: panel)
@@ -1385,13 +1499,13 @@ struct PanelSmoke {
     }
 
     @MainActor
-    static func press(_ characters: String, keyCode: UInt16, in panel: NSPanel,
-                      modifiers: NSEvent.ModifierFlags = []) {
+    static func press(_ characters: String, keyCode: UInt16, in panel: NSWindow,
+                      modifiers: NSEvent.ModifierFlags = [], repeating: Bool = false) {
         let event = NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
             windowNumber: panel.windowNumber, context: nil,
             characters: characters, charactersIgnoringModifiers: characters,
-            isARepeat: false, keyCode: keyCode
+            isARepeat: repeating, keyCode: keyCode
         )!
         panel.sendEvent(event)
     }

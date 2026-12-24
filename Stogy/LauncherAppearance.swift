@@ -98,6 +98,102 @@ struct LauncherLabel: View {
     }
 }
 
+// Display only. File operations always receive the original URLs.
+enum PathSummary {
+    static func folder(_ url: URL) -> String {
+        let parts = url.pathComponents.dropFirst()
+        guard !parts.isEmpty else { return "/" }
+        if parts.first == "Volumes", let volume = parts.dropFirst().first {
+            let tail = parts.dropFirst(2)
+            return ([volume] + (tail.count > 2 ? ["…"] : []) + tail.suffix(2)).joined(separator: " › ")
+        }
+        // Avoid filling a row with a long parent. A collision below brings back the necessary context.
+        if parts.count == 3 && parts.first == "Users" { return url.lastPathComponent }
+        guard let parent = parts.dropLast().last, parent.count <= 24 else { return url.lastPathComponent }
+        return parts.suffix(2).joined(separator: " › ")
+    }
+
+    // Extend a shared suffix only as far as the first distinguishing ancestor.
+    static func folders(_ urls: [URL]) -> [URL: String] {
+        let unique = Set(urls)
+        if unique.count > 1, let first = unique.first, !first.path.hasPrefix("/Volumes/"),
+           unique.allSatisfy({ $0.deletingLastPathComponent() == first.deletingLastPathComponent() }) {
+            return Dictionary(uniqueKeysWithValues: unique.map { ($0, $0.lastPathComponent) })
+        }
+        let groups = Dictionary(grouping: unique, by: folder)
+        var labels = [URL: String]()
+        for (label, group) in groups {
+            guard group.count > 1 else { labels[group[0]] = label; continue }
+            let components = group.map(\.pathComponents)
+            let maxDepth = components.map(\.count).max() ?? 0
+            var depth = 2
+            while depth < maxDepth,
+                  Set(components.map { $0.suffix(depth) }).count < group.count {
+                depth += 1
+            }
+            for (url, parts) in zip(group, components) {
+                labels[url] = parts.suffix(depth).joined(separator: " › ")
+            }
+        }
+        return labels
+    }
+}
+
+struct PathDetails: Identifiable {
+    let id = UUID()
+    let text: String
+
+    static func transfer(source: URL, destination: URL?, original: URL? = nil) -> String {
+        var lines = ["Origem\n\(source.path)", "Destino\n\(destination?.path ?? "Lixo do macOS")"]
+        if let original { lines.append("Original preservado\n\(original.path)") }
+        return lines.joined(separator: "\n\n")
+    }
+}
+
+struct PathDetailsView: View {
+    @Environment(\.dismiss) private var dismiss
+    let details: PathDetails
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label("Caminhos completos", systemImage: "folder")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            PathText(text: details.text)
+            HStack {
+                Text("Use as setas para navegar").foregroundStyle(.secondary)
+                Spacer()
+                LauncherShortcutButton(title: "Voltar", key: .escape) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(18)
+        .frame(width: 480, height: 288)
+    }
+
+    // Native read-only text supports keyboard scrolling and selection even with long paths.
+    private struct PathText: NSViewRepresentable {
+        let text: String
+
+        func makeNSView(context: Context) -> NSScrollView {
+            let scroll = NSTextView.scrollableTextView()
+            guard let view = scroll.documentView as? NSTextView else { return scroll }
+            view.isEditable = false
+            view.isSelectable = true
+            view.isRichText = false
+            view.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+            view.textColor = .labelColor
+            view.textContainerInset = NSSize(width: 8, height: 8)
+            view.string = text
+            view.setAccessibilityLabel("Caminhos completos")
+            DispatchQueue.main.async { view.window?.makeFirstResponder(view) }
+            return scroll
+        }
+
+        func updateNSView(_ scroll: NSScrollView, context: Context) {}
+    }
+}
+
 struct LauncherRow: View {
     @Environment(\.colorScheme) private var scheme
     let icon: String
@@ -159,6 +255,49 @@ struct LauncherButtonStyle: ButtonStyle {
             .overlay { shape.strokeBorder(palette.border).allowsHitTesting(false) }
             .opacity(enabled ? (configuration.isPressed ? 0.80 : 1) : 0.44)
             .contentShape(shape)
+    }
+}
+
+// The panel routes the keystrokes. These labels must not register a second handler.
+struct LauncherShortcutButton: View {
+    enum Key: String {
+        case enter = "↵", escape = "Esc", interpret = "⌥↵", confirm = "⌘↵"
+        case open = "⌘O", settings = "⌘,", find = "⌘F", paths = "⌘I"
+
+        var spoken: String {
+            switch self {
+            case .enter: "Enter"
+            case .escape: "Escape"
+            case .interpret: "Option e Enter"
+            case .confirm: "Comando e Enter"
+            case .open: "Comando e O"
+            case .settings: "Comando e vírgula"
+            case .find: "Comando e F"
+            case .paths: "Comando e I"
+            }
+        }
+    }
+
+    let title: String
+    let key: Key
+    var primary = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Text(title).lineLimit(1)
+                Text(key.rawValue)
+                    .font(.system(size: 12, weight: .medium))
+                    .padding(.horizontal, 4)
+                    .frame(minHeight: 18)
+                    .background(.foreground.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
+            }
+        }
+        .buttonStyle(LauncherButtonStyle(kind: primary ? .primary : .secondary))
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityLabel(title)
+        .accessibilityHint("Pressione \(key.spoken)")
     }
 }
 

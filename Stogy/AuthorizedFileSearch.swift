@@ -15,7 +15,10 @@ final class AuthorizedFileSearch: ObservableObject {
         var incomplete = false
     }
 
-    @Published private(set) var matches: [Match] = []
+    @Published private(set) var matches: [Match] = [] {
+        didSet { parents = PathSummary.folders(matches.map { $0.id.deletingLastPathComponent() }) }
+    }
+    private(set) var parents: [URL: String] = [:]
     @Published private(set) var loading = false
     @Published private(set) var incomplete = false
     @Published private(set) var revealFailed = false
@@ -140,11 +143,12 @@ struct AuthorizedFileResults: View {
                                 let url = match.id
                                 Button { search.highlighted = url } label: {
                                     LauncherRow(icon: "doc", title: url.lastPathComponent,
-                                                detail: url.deletingLastPathComponent().path,
-                                                selected: search.highlighted == url)
+                                                detail: search.parents[url.deletingLastPathComponent()],
+                                                selected: search.highlighted == url, wrapsText: true)
                                 }
                                 .buttonStyle(.plain)
                                 .help(url.path)
+                                .accessibilityValue(url.path)
                                 .accessibilityAddTraits(search.highlighted == url ? .isSelected : [])
                                 .id(url)
                             }

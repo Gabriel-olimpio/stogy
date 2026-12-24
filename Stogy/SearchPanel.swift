@@ -64,6 +64,7 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
             selectFolder: { [weak self] in self?.chooseFolder(replacing: $0) },
             authorizeDownloads: { [weak self] in self?.chooseDownloads() },
             authorizeMissingFolder: { [weak self] in self?.chooseMissingFolder() },
+            showPaths: { [weak self] in self?.showPaths() },
             goBack: { [weak self] in self?.goBack() },
             newAction: { [weak self] in self?.startNewAction() },
             advance: { [weak self] in self?.advanceSelection() },
@@ -85,7 +86,7 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
     }
 
     func show() {
-        guard folderDialog == nil, conflictAlert == nil else { return }
+        guard folderDialog == nil, conflictAlert == nil, folderPicker.pathDetails == nil else { return }
         if !isVisible, !folderPicker.moving {
             startNewAction()
             center()
@@ -100,7 +101,7 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
     }
 
     func showFolderSettings() {
-        guard conflictAlert == nil, pendingReplacement == nil, !folderPicker.moving, folderDialog == nil
+        guard conflictAlert == nil, pendingReplacement == nil, !folderPicker.moving, folderDialog == nil, folderPicker.pathDetails == nil
         else { return }
         guard !isVisible || folderPicker.screen != .settings else { return }
 
@@ -122,9 +123,44 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
         setScreen(.authorizedFiles)
     }
 
+    private func showPaths() {
+        guard !folderPicker.moving, folderPicker.pathDetails == nil, attachedSheet == nil, !hasMarkedText else { return }
+        let text: String?
+        switch folderPicker.transferReview {
+        case .ready(let plan, _):
+            text = PathDetails.transfer(source: plan.paths.source, destination: plan.paths.destination)
+        case .batchReady(let plans, _, _), .batchCompleted(let plans, _):
+            text = plans.map { PathDetails.transfer(source: $0.paths.source, destination: $0.paths.destination) }
+                .joined(separator: "\n\n")
+        case .completed(let url, _):
+            text = url?.path
+        case .choosingSource(_, let files, _):
+            text = folderPicker.highlighted ?? files.map(\.url.path).joined(separator: "\n\n")
+        case .choosingOrigin, .choosingDestination:
+            text = folderPicker.highlighted ?? folderPicker.matches.map(\.path).joined(separator: "\n\n")
+        case nil:
+            switch folderPicker.screen {
+            case .downloads:
+                guard FileCommand.action(in: picker.query) == nil else { return }
+                text = picker.highlighted?.path
+            case .authorizedFiles:
+                text = fileSearch.highlighted?.path
+            case .destinations:
+                text = [picker.chosen?.url.path, folderPicker.highlighted].compactMap { $0 }.joined(separator: "\n\n")
+            case .settings:
+                var paths = folderPicker.bases.map(\.path)
+                if folderPicker.downloadsStatus == .available { paths.insert(folderPicker.downloadsAccess.directory.path, at: 0) }
+                text = paths.joined(separator: "\n\n")
+            }
+        default: return
+        }
+        guard let text, !text.isEmpty else { return }
+        folderPicker.pathDetails = PathDetails(text: text)
+    }
+
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown {
-            guard !folderPicker.moving else { return }
+            guard !folderPicker.moving, folderPicker.pathDetails == nil else { return }
             if hasMarkedText {
                 // Let the system finish the input before routing launcher shortcuts.
                 forwardingComposedInput = true
@@ -133,15 +169,29 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
                 return
             }
             let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
-            if event.keyCode == UInt16(kVK_ANSI_O), modifiers == .command {
-                if folderPicker.screen == .settings { chooseFolder(replacing: nil) }
-                else if folderPicker.missingFolderName != nil { chooseMissingFolder() }
-                else { super.sendEvent(event) }
+            if event.keyCode == UInt16(kVK_Escape), modifiers.isEmpty, folderDialog == nil, conflictAlert == nil {
+                if !event.isARepeat { goBack() }
                 return
             }
-            if event.keyCode == UInt16(kVK_ANSI_F), modifiers == .command, folderPicker.screen == .downloads {
-                showAuthorizedFileSearch()
-                return
+            if modifiers == .command {
+                switch event.charactersIgnoringModifiers?.lowercased() {
+                case "i":
+                    if !event.isARepeat { showPaths() }
+                    return
+                case "," where folderPicker.screen == .downloads:
+                    if !event.isARepeat { showFolderSettings() }
+                    return
+                case "o" where folderPicker.screen == .settings:
+                    if !event.isARepeat { chooseFolder(replacing: nil) }
+                    return
+                case "o" where folderPicker.missingFolderName != nil:
+                    if !event.isARepeat { chooseMissingFolder() }
+                    return
+                case "f" where folderPicker.screen == .downloads:
+                    if !event.isARepeat { showAuthorizedFileSearch() }
+                    return
+                default: break
+                }
             }
             let isReturn = [kVK_Return, kVK_ANSI_KeypadEnter].contains(Int(event.keyCode))
             if isReturn {
@@ -154,11 +204,13 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
                     interpretSelection()
                     return
                 }
-                if folderPicker.isChoosingCandidate, modifiers.isEmpty {
-                    advanceSelection()
+                if folderPicker.transferReview != nil {
+                    guard modifiers.isEmpty else { return }
+                    if folderPicker.hasResult { startNewAction() }
+                    else if folderPicker.isChoosingCandidate { advanceSelection() }
+                    // Consume the event even when the transition gives focus back to the editor.
                     return
                 }
-                if folderPicker.transferReview != nil { return }
             }
             if folderPicker.isChoosingCandidate, modifiers.isEmpty {
                 switch Int(event.keyCode) {
@@ -168,16 +220,12 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
                 }
             }
         }
-        if event.type == .keyDown && event.keyCode == UInt16(kVK_Escape) && folderDialog == nil && conflictAlert == nil {
-            goBack()
-            return
-        }
         super.sendEvent(event)
     }
 
     override func resignKey() {
         super.resignKey()
-        if folderDialog == nil && conflictAlert == nil && !folderPicker.moving && folderPicker.moveError == nil {
+        if folderDialog == nil && conflictAlert == nil && folderPicker.pathDetails == nil && !folderPicker.moving && folderPicker.moveError == nil {
             folderPicker.cancelReview()
             folderPicker.cancelScan()
             fileSearch.cancel()
@@ -530,7 +578,7 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
         switch screen {
         case .downloads:
             folderPicker.clearDestinations()
-            (prompt, query) = ("Digite um comando ou busque em Downloads", picker.query)
+            (prompt, query) = ("Comando ou busca em Downloads", picker.query)
         case .authorizedFiles:
             folderPicker.cancelScan()
             (prompt, query) = ("Buscar arquivo por nome nas pastas autorizadas", fileSearch.query)
@@ -617,6 +665,7 @@ private struct SearchContent: View {
     let selectFolder: (UUID?) -> Void
     let authorizeDownloads: () -> Void
     let authorizeMissingFolder: () -> Void
+    let showPaths: () -> Void
     let goBack: () -> Void
     let newAction: () -> Void
     let advance: () -> Void
@@ -639,20 +688,35 @@ private struct SearchContent: View {
                 .accessibilityHidden(settingsOpen)
 
             if settingsOpen {
-                FolderSettings(picker: folderPicker, selectFolder: selectFolder, authorizeDownloads: authorizeDownloads, done: goBack)
+                FolderSettings(picker: folderPicker, selectFolder: selectFolder, authorizeDownloads: authorizeDownloads, done: goBack, showPaths: showPaths)
             } else {
                 Divider().opacity(0.6)
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
-                Divider().opacity(0.6)
-                footer
+                if !folderPicker.moving {
+                    Divider().opacity(0.6)
+                    footer
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .modifier(LauncherChrome())
+        .sheet(item: $folderPicker.pathDetails, onDismiss: {
+            if !reviewing && !settingsOpen { field.window?.makeFirstResponder(field) }
+        }) { details in
+            PathDetailsView(details: details)
+        }
         .onChange(of: folderPicker.bases) { _, bases in
             if folderPicker.screen == .authorizedFiles {
                 fileSearch.search(for: fileSearch.query, in: bases)
             }
+        }
+    }
+
+    private var canInspectPaths: Bool {
+        switch folderPicker.transferReview {
+        case .ready, .batchReady, .batchCompleted, .completed(.some, _): true
+        case nil: folderPicker.screen == .authorizedFiles ? fileSearch.highlighted != nil : picker.chosen != nil
+        default: folderPicker.isChoosingCandidate
         }
     }
 
@@ -686,11 +750,10 @@ private struct SearchContent: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if folderPicker.screen == .downloads && !reviewing {
-                Button(action: openFileSearch) {
-                    Label("Pastas autorizadas", systemImage: "magnifyingglass")
-                }
-                .buttonStyle(LauncherButtonStyle())
-                .help("Buscar por nome nas pastas autorizadas (⌘F)")
+                LauncherShortcutButton(title: "Pastas autorizadas", key: .find, action: openFileSearch)
+                    .help("Buscar por nome nas pastas autorizadas (⌘F)")
+            } else if canInspectPaths {
+                LauncherShortcutButton(title: "Ver caminhos", key: .paths, action: showPaths)
             }
         }
         .padding(.horizontal, 10)
@@ -768,7 +831,11 @@ private struct SearchContent: View {
         case .executing(let action):
             LauncherStatus(title: action.progressTitle, symbol: action.launcherSymbol, busy: true)
         case .completed(let destination, let action):
-            LauncherStatus(title: action.resultTitle, detail: destination?.path, symbol: "checkmark", tone: .success)
+            let detail = destination.map { "\($0.lastPathComponent)\n\(PathSummary.folder($0.deletingLastPathComponent()))" }
+            LauncherStatus(title: action.resultTitle, detail: detail, symbol: "checkmark", tone: .success)
+                .help(destination?.path ?? action.resultTitle)
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(destination?.path ?? "")
         case .failed(let message):
             LauncherStatus(title: "Operação interrompida", detail: message,
                            symbol: "exclamationmark.triangle", tone: .destructive)
@@ -788,13 +855,15 @@ private struct SearchContent: View {
             } else if folderPicker.screen == .downloads, picker.needsAuthorization {
                 LauncherStatus(title: "Downloads sem acesso", detail: "Autorize Downloads ou indique outra origem no comando.\n\(picker.message)", symbol: "folder.badge.plus")
             } else if folderPicker.screen == .downloads {
-                DownloadResults(picker: picker, useExample: useExample)
+                DownloadResults(picker: picker, useExample: useExample, showPaths: showPaths)
             } else if folderPicker.screen == .authorizedFiles {
                 AuthorizedFileResults(search: fileSearch, hasBases: !folderPicker.bases.isEmpty)
             } else {
                 VStack(spacing: 0) {
                     if let file = picker.chosen {
-                        LauncherRow(icon: "doc", title: file.name, detail: file.url.path)
+                        LauncherRow(icon: "doc", title: file.name, detail: PathSummary.folder(file.url.deletingLastPathComponent()))
+                            .accessibilityValue(file.url.path)
+                            .help(file.url.path)
                             .padding(.horizontal, 18)
                             .padding(.top, 12)
                     }
@@ -812,116 +881,82 @@ private struct SearchContent: View {
                 .buttonStyle(LauncherButtonStyle(kind: .destructive))
                 .accessibilityHint("Envia somente os arquivos da prévia ao Lixo do macOS")
         } else {
-            confirmButton(title)
+            LauncherShortcutButton(title: title, key: .confirm, primary: true, action: confirmTransfer)
         }
     }
 
-    private func confirmButton(_ title: String) -> some View {
-        Button(action: confirmTransfer) {
-            HStack(spacing: 8) {
-                Text(title)
-                Text("⌘↵").font(.system(size: 12))
-            }
-        }
-        .buttonStyle(LauncherButtonStyle(kind: .primary))
-        .accessibilityLabel(title)
-        .accessibilityHint("Pressione Comando e Enter para confirmar")
+    private var selectionHint: some View {
+        Text("↑↓ Selecionar")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("Use as setas para cima e para baixo para selecionar")
     }
 
     private var footer: some View {
         HStack(spacing: 8) {
             if folderPicker.screen == .downloads {
-                Button(action: configure) {
-                    Label("Configurar pastas", systemImage: "gearshape")
+                let isCommand = FileCommand.action(in: picker.query) != nil
+                let authorize = picker.needsAuthorization && !isCommand
+                LauncherShortcutButton(title: "Configurar pastas", key: .settings, action: configure)
+                Spacer(minLength: 0)
+                if !isCommand && picker.matches.count > 1 {
+                    Text("↑↓ Navegar").font(.caption).foregroundStyle(.secondary)
+                        .accessibilityLabel("Use as setas para cima e para baixo para navegar")
                 }
-                .keyboardShortcut(",", modifiers: .command)
-                .buttonStyle(LauncherButtonStyle())
-                Spacer()
-                if picker.needsAuthorization && FileCommand.action(in: picker.query) == nil {
-                    if !picker.query.isEmpty {
-                        Button("Interpretar pedido", action: interpret)
-                            .buttonStyle(LauncherButtonStyle())
-                    }
-                    Button("Autorizar Downloads ↵", action: advance)
-                        .buttonStyle(LauncherButtonStyle(kind: .primary))
-                        .accessibilityLabel("Autorizar Downloads")
-                        .accessibilityHint("Pressione Enter para escolher a pasta no macOS")
+                Text("Esc Fechar").font(.caption).foregroundStyle(.secondary)
+                    .accessibilityLabel("Pressione Escape para fechar")
+                Spacer(minLength: 0)
+                if !authorize || !picker.query.isEmpty {
+                    LauncherShortcutButton(title: "Interpretar", key: .interpret, action: interpret)
+                        .help("Interpretar pedido em linguagem natural (⌥Enter)")
+                        .disabled(picker.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                if authorize {
+                    LauncherShortcutButton(title: "Autorizar Downloads", key: .enter, primary: true, action: advance)
                 } else {
-                    Button(action: interpret) {
-                        Label("Interpretar pedido", systemImage: "sparkles")
-                    }
-                    .buttonStyle(LauncherButtonStyle())
-                    .help("Interpretar um pedido sobre um arquivo (⌥Enter)")
-                    .accessibilityHint("Pressione Option e Enter para interpretar")
-                    .disabled(picker.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    let isCommand = FileCommand.action(in: picker.query) != nil
-                    Button(isCommand ? "Revisar comando" : "Selecionar arquivo", action: advance)
-                        .buttonStyle(LauncherButtonStyle(kind: .primary))
+                    LauncherShortcutButton(title: isCommand ? "Revisar comando" : "Selecionar",
+                                           key: .enter, primary: true, action: advance)
                         .disabled(!isCommand && picker.highlighted == nil)
                 }
             } else if folderPicker.screen == .authorizedFiles {
-                Button("Voltar", action: goBack)
-                    .buttonStyle(LauncherButtonStyle())
-                    .accessibilityHint("Pressione Escape")
+                LauncherShortcutButton(title: "Voltar", key: .escape, action: goBack)
                 Button("Configurar pastas", action: configure)
                     .buttonStyle(LauncherButtonStyle())
                 Spacer()
-                Button("Mostrar no Finder", action: advance)
-                    .buttonStyle(LauncherButtonStyle(kind: .primary))
+                if fileSearch.matches.count > 1 { selectionHint }
+                LauncherShortcutButton(title: "Mostrar no Finder", key: .enter, primary: true, action: advance)
                     .disabled(fileSearch.highlighted == nil)
             } else if folderPicker.hasResult {
                 Spacer()
-                Button("Concluir", action: goBack)
-                    .buttonStyle(LauncherButtonStyle())
-                    .accessibilityHint("Fecha o painel. Pressione Escape")
-                Button("Nova ação", action: newAction)
-                    .buttonStyle(LauncherButtonStyle(kind: .primary))
-                    .accessibilityHint("Limpa o comando e volta ao campo de entrada")
+                LauncherShortcutButton(title: "Concluir", key: .escape, action: goBack)
+                LauncherShortcutButton(title: "Nova ação", key: .enter, primary: true, action: newAction)
             } else {
                 let backTitle = folderPicker.commandText == nil ? "Voltar" : "Editar comando"
-                Button(action: goBack) {
-                    HStack(spacing: 8) {
-                        Text(backTitle)
-                        Text("Esc").font(.system(size: 11).monospaced()).foregroundStyle(.secondary)
-                    }
-                }
-                .buttonStyle(LauncherButtonStyle())
-                .accessibilityLabel(backTitle)
-                .accessibilityHint("Pressione Escape")
-                .disabled(folderPicker.moving)
+                LauncherShortcutButton(title: backTitle, key: .escape, action: goBack)
                 Spacer()
                 if folderPicker.missingFolderName != nil {
                     Button("Configurar pastas", action: configure).buttonStyle(LauncherButtonStyle())
                     let title = if case .missingOrigin = folderPicker.transferReview { "Autorizar origem…" } else { "Autorizar destino…" }
-                    Button(title, action: authorizeMissingFolder)
-                        .buttonStyle(LauncherButtonStyle(kind: .primary))
-                        .help("Selecionar a pasta no macOS (⌘O)")
+                    LauncherShortcutButton(title: title, key: .open, primary: true, action: authorizeMissingFolder)
                 } else if case .failed = folderPicker.transferReview {
                     Button("Configurar pastas", action: configure).buttonStyle(LauncherButtonStyle())
                 } else if case .batchReady(let plans, _, _) = folderPicker.transferReview, let first = plans.first {
                     reviewButton(first.action, count: plans.count)
                 } else if case .ready(let plan, _) = folderPicker.transferReview {
                     reviewButton(plan.action, count: 1)
-                } else if case .choosingSource = folderPicker.transferReview {
-                    Text("↑↓ Selecionar")
-                        .foregroundStyle(.secondary)
-                    Button("Revisar arquivo ↵", action: advance)
-                        .buttonStyle(LauncherButtonStyle(kind: .primary))
-                        .disabled(folderPicker.highlighted == nil)
-                        .accessibilityLabel("Revisar arquivo")
-                        .accessibilityHint("Use as setas para selecionar e Enter para revisar")
                 } else if folderPicker.isChoosingCandidate {
-                    Button("Revisar pasta", action: advance)
-                        .buttonStyle(LauncherButtonStyle(kind: .primary))
+                    let title = if case .choosingSource = folderPicker.transferReview { "Revisar arquivo" } else { "Revisar pasta" }
+                    selectionHint
+                    LauncherShortcutButton(title: title, key: .enter, primary: true, action: advance)
                         .disabled(folderPicker.highlighted == nil)
                 } else if folderPicker.transferReview == nil {
                     if !folderPicker.bases.isEmpty && folderPicker.unavailable.isEmpty && !folderPicker.needsWriteAccess {
                         Button("Configurar pastas", action: configure)
                             .buttonStyle(LauncherButtonStyle())
                     }
-                    Button("Revisar movimentação", action: advance)
-                        .buttonStyle(LauncherButtonStyle(kind: .primary))
-                        .disabled(folderPicker.loading || folderPicker.highlighted == nil || folderPicker.moving)
+                    if folderPicker.matches.count > 1 { selectionHint }
+                    LauncherShortcutButton(title: "Revisar movimentação", key: .enter, primary: true, action: advance)
+                        .disabled(folderPicker.loading || folderPicker.highlighted == nil)
                 }
             }
         }

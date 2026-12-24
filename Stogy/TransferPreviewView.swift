@@ -8,6 +8,7 @@ struct TransferPreviewView: View {
     var title: String? = nil
     var preservedOriginal: URL? = nil
     var restoresOriginalName = false
+    @State private var pathDetails: PathDetails?
 
     private var restoresFromTrash: Bool { action == .trash && destination != nil }
 
@@ -20,31 +21,42 @@ struct TransferPreviewView: View {
                     Text(title ?? (action == .trash ? "Enviar 1 arquivo ao Lixo?" : action.confirmationTitle))
                         .font(.system(size: 18, weight: .semibold))
                         .accessibilityAddTraits(.isHeader)
+                    // History previews have their own window, outside the launcher's keyboard routing.
+                    if title != nil {
+                        Spacer()
+                        LauncherShortcutButton(title: "Ver caminhos", key: .paths) {
+                            pathDetails = PathDetails(text: PathDetails.transfer(source: source, destination: destination,
+                                                                               original: preservedOriginal))
+                        }
+                        .keyboardShortcut("i", modifiers: .command)
+                    }
                 }
+                let origin = source.deletingLastPathComponent()
+                let folders = PathSummary.folders([source, destination, preservedOriginal].compactMap {
+                    $0?.deletingLastPathComponent()
+                })
                 if action == .rename, let destination {
                     HStack(alignment: .top, spacing: 10) {
-                        location("Nome atual", title: source.lastPathComponent, icon: "doc")
+                        location("Nome atual", title: source.lastPathComponent, icon: "doc", path: source.path)
                         Image(systemName: "arrow.right")
                             .foregroundStyle(.secondary)
                             .padding(.top, 34)
                             .accessibilityHidden(true)
-                        location(restoresOriginalName ? "Nome original" : "Novo nome", title: destination.lastPathComponent, icon: "pencil")
+                        location(restoresOriginalName ? "Nome original" : "Novo nome", title: destination.lastPathComponent, icon: "pencil", path: destination.path)
                     }
-                    let folder = source.deletingLastPathComponent()
-                    location("Pasta", title: folder.lastPathComponent, icon: "folder.fill", detail: folder.path)
+                    location("Pasta", title: folders[origin] ?? origin.path, icon: "folder.fill", path: origin.path)
                 } else {
                     location(restoresFromTrash ? "Arquivo no Lixo" : sourceLabel,
-                             title: source.lastPathComponent, icon: "doc", detail: source.path)
+                             title: source.lastPathComponent, icon: "doc", path: source.path, detail: folders[origin])
                     if let preservedOriginal {
                         location("Original preservado", title: preservedOriginal.lastPathComponent,
-                                 icon: "doc", detail: preservedOriginal.path)
+                                 icon: "doc", path: preservedOriginal.path, detail: folders[preservedOriginal.deletingLastPathComponent()])
                     }
-                    if let destination, restoresFromTrash {
-                        location("Caminho original", title: destination.lastPathComponent,
-                                 icon: "folder.fill", detail: destination.path)
-                    } else if let destination {
-                        location("Destino", title: destination.deletingLastPathComponent().lastPathComponent,
-                                 icon: "folder.fill", detail: destination.path)
+                    if let destination {
+                        let target = destination.deletingLastPathComponent()
+                        location(restoresFromTrash ? "Caminho original" : "Destino",
+                                 title: folders[target] ?? target.path, icon: "folder.fill", path: destination.path,
+                                 detail: source.lastPathComponent == destination.lastPathComponent ? nil : destination.lastPathComponent)
                     } else if action == .trash {
                         HStack(spacing: 10) {
                             LauncherGlyph(symbol: "exclamationmark.circle", tone: .warning)
@@ -62,18 +74,20 @@ struct TransferPreviewView: View {
             .padding(.horizontal, 18)
             .padding(.vertical, 14)
         }
+        .sheet(item: $pathDetails) { PathDetailsView(details: $0) }
     }
 
     private var sourceLabel: String {
         preservedOriginal == nil ? "Origem" : "Cópia a enviar ao Lixo"
     }
 
-    private func location(_ label: String, title: String, icon: String, detail: String? = nil) -> some View {
+    private func location(_ label: String, title: String, icon: String, path: String, detail: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             LauncherLabel(text: label)
             LauncherRow(icon: icon, title: title, detail: detail, wrapsText: true)
                 .textSelection(.enabled)
-                .help(detail ?? title)
+                .help(path)
+                .accessibilityValue(path)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -177,8 +191,9 @@ struct BatchTransferView: View {
 
     var body: some View {
         if let first = plans.first {
-            let source = first.paths.source.deletingLastPathComponent().path
-            let target = first.paths.destination?.deletingLastPathComponent().path ?? "Lixo do macOS"
+            let source = first.paths.source.deletingLastPathComponent()
+            let target = first.paths.destination?.deletingLastPathComponent()
+            let folders = PathSummary.folders([source, target].compactMap { $0 })
             let trash = first.action == .trash
             let previewTitle = first.action.batchTitle(plans.count) + (trash ? "?" : "")
             let failed = failures?.count ?? 0
@@ -215,21 +230,24 @@ struct BatchTransferView: View {
                         .lineLimit(nil)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if trash {
-                    Text("Origem · \(source)").help(source)
-                    if case .directFiles(let filter?) = selection {
-                        Text(filter.filterLabel).font(.callout)
+                HStack(spacing: 10) {
+                    Label(folders[source] ?? source.path, systemImage: "folder")
+                        .help(source.path)
+                        .accessibilityLabel("Origem: \(source.path)")
+                    if first.action != .rename {
+                        Image(systemName: "arrow.right").accessibilityHidden(true)
+                        Label(target.flatMap { folders[$0] } ?? "Lixo do macOS", systemImage: trash ? "trash" : "folder.fill")
+                            .help(target?.path ?? "Lixo do macOS")
+                            .accessibilityLabel("Destino: \(target?.path ?? "Lixo do macOS")")
                     }
-                } else if first.action == .rename {
-                    Text("Pasta · \(source)").help(source)
-                    if failures == nil {
-                        let order = if case .named = selection { "Ordem do pedido" } else { "Mais recentes primeiro" }
-                        Text("\(order) · Extensões preservadas")
-                            .font(.callout)
-                    }
-                } else {
-                    Text("Origem · \(source)").help(source)
-                    Text("Destino · \(target)").help(target)
+                }
+                .font(.callout.weight(.medium))
+                if trash, case .directFiles(let filter?) = selection {
+                    Text(filter.filterLabel).font(.callout)
+                }
+                if first.action == .rename, failures == nil {
+                    let order = if case .named = selection { "Ordem do pedido" } else { "Mais recentes primeiro" }
+                    Text("\(order) · Extensões preservadas").font(.callout)
                 }
                 ScrollView {
                     LazyVStack(spacing: 5) {
@@ -241,7 +259,7 @@ struct BatchTransferView: View {
                             } else { oldName }
                             let reason = failures?[paths.source]
                             let detail = reason ?? (failures == nil ? recencyDetail(index) : "Concluído")
-                            let fullPath = "\(paths.source.path) → \(paths.destination?.path ?? target)"
+                            let fullPath = "\(paths.source.path) → \(paths.destination?.path ?? "Lixo do macOS")"
                             LauncherRow(icon: failures == nil ? "doc" : (reason == nil ? "checkmark.circle" : "exclamationmark.triangle"),
                                         title: title, detail: detail, height: 40, wrapsText: true)
                                 .help(fullPath)

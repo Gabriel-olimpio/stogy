@@ -66,7 +66,7 @@ Painel único com três regiões persistentes: `CommandInputView` (topo), conte�
 ╰─────────────────────────────────────────────────────────╯
 ```
 
-Campo tem foco ao abrir. Ações rápidas preenchem o comando ou abrem um fluxo de seleção; nunca executam imediatamente. Na primeira integração de voz, mostre como acionar o Ditado do macOS com a tecla Microfone ou o atalho do sistema. O texto entra no próprio campo e permanece editável. O editor do AppKit recebe as teclas durante a composição, e **Interpretar pedido** abre a prévia pelo fluxo existente. Um controle de microfone próprio só aparece quando puder iniciar uma captura autorizada.
+Campo tem foco ao abrir. Ações rápidas preenchem o comando ou abrem um fluxo de seleção; nunca executam imediatamente. Na primeira integração de voz, mostre como acionar o Ditado do macOS com a tecla Microfone ou o atalho do sistema. O texto entra no próprio campo e permanece editável. O editor do AppKit recebe as teclas durante a composição, e **Interpretar** abre a prévia pelo fluxo existente. Um controle de microfone próprio só aparece quando puder iniciar uma captura autorizada.
 
 #### Comandos em português e inglês
 
@@ -89,6 +89,10 @@ Mostrar Downloads em **Origem padrão** e as demais pastas em **Origens, destino
 O botão **Pastas autorizadas** e o atalho **⌘F** abrem a busca no mesmo painel. Mantenha o campo focado e mostre o nome e a pasta de cada resultado, inclusive para arquivos homônimos. As setas selecionam. **Enter** ou **Mostrar no Finder** revela o resultado com o acesso e a identidade revalidados. **Esc** retorna ao campo de comandos. Indique quando alguma pasta não pôde ser consultada e ofereça acesso a **Configurar pastas**.
 
 ### 3.2 Review — Pré-visualização
+
+Priorizar o ícone e o nome do arquivo. Usar nomes curtos de pastas com `›` entre níveis e `→` entre origem e destino. Omitir o prefixo comum de pastas irmãs. Preservar o nome do volume em caminhos de `/Volumes` e incluir os níveis necessários para distinguir homônimos. Permitir quebra de linha para nomes longos.
+
+**Ver caminhos** (⌘I) abre os caminhos completos em texto selecionável, somente para leitura, com foco no texto e rótulo para VoiceOver. Usar os caminhos do plano para cada item, inclusive em lotes. Em envios ao Lixo, identificar o destino como **Lixo do macOS**. Enquanto os detalhes estiverem abertos, bloquear a confirmação. **Esc** fecha apenas os detalhes e mantém a seleção ou a prévia. Oferecer a mesma consulta na prévia de desfazer.
 
 ```text
 ╭─────────────────────────────────────────────────────────╮
@@ -132,11 +136,11 @@ Exigir o botão com `role: .destructive` e a quantidade real, inclusive para um 
 
 ### 3.5 Processing / Execution
 
-O fluxo de linguagem natural para mover, copiar, renomear ou enviar um arquivo ao Lixo começa em **Interpretar pedido** ou **⌥Enter**. Exibir o pedido original durante a interpretação e mostrar os caminhos resolvidos na prévia. Reconhecer formas conhecidas em português e inglês mesmo sem o modelo. Para frases livres, consultar o modelo local. Se ele for necessário e estiver indisponível, ou se o pedido for incompleto ou conflitante, oferecer a volta para edição. Manter a mesma escolha de candidatos e confirmação em ambas as rotas. Distinguir interpretação, busca e execução. `ProgressView` indeterminado enquanto não houver progresso mensurável; contador n/m quando houver. Desabilitar envio duplicado. Ações disponíveis dependem do estado. Cancelar interpretação quando suportado; cancelar execução só se o núcleo suportar, explicando que operações concluídas permanecem. Não mostrar porcentagem falsa.
+O fluxo de linguagem natural para mover, copiar, renomear ou enviar um arquivo ao Lixo começa em **Interpretar** ou **⌥Enter**. Exibir o pedido original durante a interpretação e mostrar os caminhos resolvidos na prévia. Reconhecer formas conhecidas em português e inglês mesmo sem o modelo. Para frases livres, consultar o modelo local. Se ele for necessário e estiver indisponível, ou se o pedido for incompleto ou conflitante, oferecer a volta para edição. Manter a mesma escolha de candidatos e confirmação em ambas as rotas. Distinguir interpretação, busca e execução. `ProgressView` indeterminado enquanto não houver progresso mensurável; contador n/m quando houver. Desabilitar envio duplicado. Ações disponíveis dependem do estado. Cancelar interpretação quando suportado; cancelar execução só se o núcleo suportar, explicando que operações concluídas permanecem. Não mostrar porcentagem falsa.
 
 ### 3.6 Result / Error
 
-No resultado individual ou em lote, inclusive parcial, mostrar **Nova ação** como botão principal à direita e **Concluir** como secundário. Concluir e Esc fecham o painel. Nova ação mantém a janela na mesma posição, limpa comando, candidatos, plano e erros da operação, atualiza Downloads e devolve o foco ao campo vazio. Preservar permissões e histórico. Nunca repetir a operação anterior. Durante a execução, manter apenas o progresso. Em falhas antes do resultado, preservar a opção de editar o pedido.
+No resultado individual ou em lote, inclusive parcial, mostrar **Nova ação** como botão principal à direita e **Concluir** como secundário. Enter inicia uma nova ação. Concluir e Esc fecham o painel. Nova ação mantém a janela na mesma posição, limpa comando, candidatos, plano e erros da operação, atualiza Downloads e devolve o foco ao campo vazio. Preservar permissões e histórico. Nunca repetir a operação anterior. Durante a execução, manter apenas o progresso. Em falhas antes do resultado, preservar a opção de editar o pedido.
 
 Sucesso: “4 arquivos movidos”, destino, botão fechar, opção desfazer apenas se suportada. Falha parcial: “3 de 4 arquivos movidos”, com lista de falhas e motivos; não esconder sucessos nem mostrar sucesso global. Erros de permissão devem indicar como autorizar a pasta. Desfazer tem seu próprio plano e confirmação.
 
@@ -197,8 +201,13 @@ Introduzir componentes somente quando usados. `LauncherView` compõe as regiões
 
 Estados sugeridos (nomes conceituais): `idle`, `interpreting`, `resolving`, `needsClarification`, `reviewing`, `executing`, `result`, `failed`. Guardar estado de gravação/transcrição separado quando necessário. Usar dados associados para revisão/resultado, em vez de vários booleanos independentes. Confirmar apenas se existe um plano validado em `reviewing`; capturar a identidade/versão desse plano; invalidar se comando/seleção mudar. O executor revalida o mesmo plano. Não permitir execução concorrente por duplo clique/atalho. Evitar trabalho de disco/IA que bloqueie a main actor.
 
-Atalhos iniciais propostos:
-- Global: ⌥Space configurável; testar conflito.
+Atalhos do launcher
+
+Mostrar a tecla ao lado da ação e fornecer o nome do atalho como dica de acessibilidade. No rodapé, indicar as setas quando houver escolha. Durante a execução, exibir o progresso sem controles de confirmação ou cancelamento. Cada evento de teclado pode provocar uma única transição. Manter a composição de texto sob controle do editor nativo e permitir repetição das setas.
+
+- O atalho global atual é ⌃⌥Espaço.
+- Na entrada, **⌘F** abre a busca e **⌘,** abre a configuração de pastas. Na configuração e em uma pasta ausente, ⌘O abre o seletor.
+- Return e Enter numérico são equivalentes. Ignorar repetição automática de Enter, Esc e dos atalhos de abertura. No resultado, Enter sem modificadores inicia **Nova ação**. ⌘Enter e ⌥Enter mantêm o resultado.
 - Enter no campo abre a seleção ou prepara a prévia de um comando escrito. **⌥Enter** interpreta um pedido em linguagem natural.
 - Setas e Enter na lista: selecionar/abrir opção; respeitar edição do texto e foco.
 - Esc: cancelar revisão ou fechar launcher, conforme estado; durante execução, não fingir cancelamento.
