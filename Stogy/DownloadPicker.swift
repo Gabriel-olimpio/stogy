@@ -61,6 +61,11 @@ final class DownloadPicker: ObservableObject {
         }
     }
 
+    func listedFiles() async -> [Download] {
+        await loadTask?.value
+        return downloads
+    }
+
     func search(for query: String) {
         self.query = query
         chosen = nil

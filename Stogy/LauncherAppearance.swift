@@ -261,11 +261,12 @@ struct LauncherButtonStyle: ButtonStyle {
 // The panel routes the keystrokes. These labels must not register a second handler.
 struct LauncherShortcutButton: View {
     enum Key: String {
-        case enter = "↵", escape = "Esc", interpret = "⌥↵", confirm = "⌘↵"
+        case tab = "Tab", enter = "↵", escape = "Esc", interpret = "⌥↵", confirm = "⌘↵"
         case open = "⌘O", settings = "⌘,", find = "⌘F", paths = "⌘I"
 
         var spoken: String {
             switch self {
+            case .tab: "Tab"
             case .enter: "Enter"
             case .escape: "Escape"
             case .interpret: "Option e Enter"

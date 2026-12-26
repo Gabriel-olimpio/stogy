@@ -13,6 +13,7 @@ struct PanelSmoke {
             do {
                 try await checkMoveSelection()
                 if !CommandLine.arguments.contains("--move-only") {
+                    try await checkCompletion()
                     try await checkExplicitOrigin()
                     try await checkFolderPermissions()
                     try await checkDownloadsAccess()
@@ -75,6 +76,138 @@ struct PanelSmoke {
         precondition(panel.attachedSheet == nil && panel.isKeyWindow && picker.pathDetails == nil, "Esc não voltou à revisão")
         precondition(picker.commandText == command && picker.highlighted == selection)
         if let text { precondition((panel.firstResponder as? NSTextView)?.string == text) }
+    }
+
+    @MainActor
+    static func checkCompletion() async throws {
+        let files = FileManager.default
+        let root = files.homeDirectoryForCurrentUser.appending(path: "StogyTab-\(UUID())")
+        let downloads = root.appending(path: "Downloads")
+        let notes = root.appending(path: "Aulas")
+        let output = root.appending(path: "Entregas")
+        let left = root.appending(path: "A/Física")
+        let right = root.appending(path: "B/Física")
+        let denied = root.appending(path: "Privada")
+        defer { try? files.removeItem(at: root) }
+        for folder in [downloads, notes, output, left, right, denied] {
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        for name in ["P2.jpeg", "P2 final.pdf", "cópia p2.png", "Orçamento \"A\".txt"] {
+            try Data().write(to: downloads.appending(path: name))
+        }
+        for number in 1...12 {
+            try Data().write(to: downloads.appending(path: "Amostra-\(number).txt"))
+        }
+        try Data().write(to: notes.appending(path: "P2 de Junho.pdf"))
+        try Data().write(to: denied.appending(path: "P2 secreto.txt"))
+        try files.createSymbolicLink(at: downloads.appending(path: "p2-link"), withDestinationURL: denied)
+        let suite = "com.stogy.completion.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let folders = FolderPicker(defaults: defaults, bookmarks: FolderBookmarkStore(directory: root.appending(path: "Grants")),
+                                   downloadsAccess: try authorizedDownloads(downloads))
+        folders.register([notes, left, right, output])
+        let panel = SearchPanel(folderPicker: folders)
+        defer { panel.orderOut(nil) }
+        panel.show()
+        try await waitForListing(in: panel)
+        precondition(panel.isKeyWindow && panel.firstResponder is NSTextView)
+        precondition(panel.picker.matches.count == 16 && !panel.picker.needsAuthorization)
+        let list = panel.suggestions
+        func type(_ string: String, cursor: Int? = nil) {
+            guard let editor = panel.firstResponder as? NSTextView else { fatalError("Entrada sem foco") }
+            editor.insertText(string, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+            if let cursor { editor.setSelectedRange(NSRange(location: cursor, length: 0)) }
+        }
+        func waitFor(_ count: Int) async throws {
+            let deadline = ContinuousClock.now + .seconds(4)
+            while list.items.count != count && .now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+            precondition(list.items.count == count, "\(panel.picker.query) recebeu \(list.items.count) sugestões")
+        }
+        func tab(_ expected: String) {
+            press("\t", keyCode: 48, in: panel)
+            precondition((panel.firstResponder as? NSTextView)?.string == expected, "Tab inesperado em \(panel.picker.query)")
+            precondition(panel.picker.query == expected && list.items.isEmpty)
+            precondition(folders.transferReview == nil && !folders.moving)
+        }
+        type("rename amos")
+        try await waitFor(8)
+        type("mova p2")
+        try await waitFor(3)
+        precondition(list.selected?.lastPathComponent == "P2.jpeg")
+        precondition(Set(list.items.map(\.lastPathComponent)) == ["P2.jpeg", "P2 final.pdf", "cópia p2.png"])
+        precondition(list.items.last?.lastPathComponent == "cópia p2.png")
+        press("\t", keyCode: 48, in: panel, repeating: true)
+        precondition(panel.picker.query == "mova p2")
+        press("\u{F701}", keyCode: 125, in: panel)
+        precondition(list.index == 1)
+        press("\u{F700}", keyCode: 126, in: panel)
+        precondition(list.index == 0)
+        press("\u{1b}", keyCode: 53, in: panel)
+        precondition(panel.isVisible && list.items.isEmpty && panel.picker.query == "mova p2")
+        type("mova p")
+        press("2", keyCode: 19, in: panel)
+        try await waitFor(3)
+        tab("mova P2.jpeg")
+        type("copy orca")
+        try await waitFor(1)
+        tab("copy “Orçamento \"A\".txt”")
+        type("copie p2 de Aulas para Entregas", cursor: "copie p2".utf16.count)
+        try await waitFor(1)
+        tab(#"copie "P2 de Junho.pdf" de Aulas para Entregas"#)
+        type("move P2.jpeg from fi")
+        try await waitFor(2)
+        precondition(Set(list.items.map(\.path)) == [left.path, right.path])
+        press("\u{F701}", keyCode: 125, in: panel)
+        try await checkPaths(in: panel, containing: [right.path])
+        precondition(list.selected?.path == right.path, "A consulta perdeu a sugestão")
+        tab("move P2.jpeg from Física")
+        type("mova p2 de Física para Entregas", cursor: "mova p2".utf16.count)
+        try await Task.sleep(for: .milliseconds(250))
+        precondition(list.items.isEmpty)
+        type("move P2.jpeg to Pri")
+        try await Task.sleep(for: .milliseconds(250))
+        precondition(list.items.isEmpty)
+        let missing = panel.picker.query
+        press("\t", keyCode: 48, in: panel)
+        precondition(panel.picker.query == missing && folders.transferReview == nil)
+        panel.show()
+        type("mova p2")
+        type("copy P2.jpeg to en")
+        try await waitFor(1)
+        tab("copy P2.jpeg to Entregas")
+        try await Task.sleep(for: .milliseconds(250))
+        precondition(list.items.isEmpty)
+        press("\r", keyCode: 36, in: panel)
+        let deadline = ContinuousClock.now + .seconds(4)
+        while .now < deadline {
+            if case .ready = folders.transferReview { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard case .ready(.copy(let plan, _), _) = folders.transferReview else {
+            fatalError("A inserção por Tab não preservou a prévia")
+        }
+        precondition(plan.source.path == downloads.appending(path: "P2.jpeg").path)
+        precondition(plan.destination.path == output.appending(path: "P2.jpeg").path)
+        precondition(!files.fileExists(atPath: plan.destination.path))
+        press("\u{1b}", keyCode: 53, in: panel)
+        panel.showFolderSettings()
+        folders.revokeDownloads()
+        guard let base = folders.bases.first(where: { $0.path == output.path }) else { fatalError("Destino ausente") }
+        folders.remove(base)
+        press("\u{1b}", keyCode: 53, in: panel)
+        try await waitForListing(in: panel)
+        precondition(panel.picker.needsAuthorization)
+        type("mova p2")
+        try await Task.sleep(for: .milliseconds(250))
+        precondition(list.items.isEmpty)
+        type("copy P2.jpeg to en")
+        try await Task.sleep(for: .milliseconds(250))
+        precondition(list.items.isEmpty)
+        type("copie p2 de au")
+        try await waitFor(1)
+        tab("copie p2 de Aulas")
+        print("T23: Tab, setas, Esc, origem, destino, aspas, permissões e prévia sem execução OK.")
     }
 
     @MainActor

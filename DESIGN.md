@@ -74,6 +74,14 @@ O idioma do comando independe da interface. Mostre um exemplo de sintaxe no idio
 
 A dica de sintaxe mostra onde indicar a origem e identifica Downloads como padrão. Com origem explícita, permita revisar o comando mesmo sem acesso a Downloads. Resolva ambiguidades na ordem origem, arquivo e destino. Mostre os caminhos das pastas homônimas, sem pré-selecionar nenhuma. ↑/↓ destaca uma opção e Enter avança até a prévia. Esc devolve o comando para edição.
 
+#### Sugestões durante a digitação
+
+No campo de comandos, identificar o nome sob o cursor. Mostrar até oito sugestões no centro do painel, com ícone, nome real e pasta pai em formato compacto. Distinguir pastas homônimas e permitir consultar o caminho destacado com ⌘I. Manter o foco no texto, com indicação visual e acessível da linha selecionada. Preservar a composição nativa do macOS.
+
+No rodapé, oferecer **Fechar sugestões** (Esc), setas para selecionar, **Completar** (Tab) e **Revisar** (Enter). Tab substitui apenas o nome em edição, com aspas quando necessário, sem iniciar revisão nem executar. Esc preserva o texto. Sem sugestões, manter a navegação nativa de Tab. Enter revisa o texto escrito, independentemente do destaque.
+
+Completar arquivos diretamente em Downloads ou na origem explícita autorizada e inequívoca. Oferecer pastas para a origem e o destino de transferências. Deixar o novo nome de uma renomeação e o destino do Lixo sob controle do usuário. A revisão continua responsável por esclarecer homônimos.
+
 #### Acesso a Downloads
 
 Quando faltar uma autorização válida, mantenha o campo de comandos, **Pastas autorizadas** e **Configurar pastas** disponíveis. Mostre uma explicação breve e a ação **Autorizar Downloads**. Com o campo vazio, Enter abre o seletor de pastas do macOS. Cancelar preserva o texto. Após a autorização, recarregue a lista com o filtro atual e devolva o foco ao campo. A abertura do launcher com permissão válida dispensa o seletor.

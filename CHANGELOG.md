@@ -2,6 +2,8 @@
 
 ## Em desenvolvimento
 
+- **Autocompletar com Tab** nos comandos escritos em português e inglês. Use ↑/↓ para escolher um arquivo ou pasta autorizada, ⌘I para conferir o caminho e Esc para fechar a lista. Tab preserva o restante do comando e a revisão continua separada da confirmação.
+
 - **Caminhos compactos** nas buscas, nas pastas autorizadas e nas prévias. Pastas homônimas ganham contexto e lotes mostram as pastas comuns uma única vez. **⌘I** abre os caminhos completos e **Esc** volta sem confirmar.
 
 - **Navegação pelo teclado** com atalhos visíveis no launcher. Return ou Enter numérico inicia uma nova ação no resultado, inclusive parcial. Segurar Enter ou Esc não avança por várias telas. A prévia e a confirmação continuam separadas, com botão obrigatório para o Lixo.

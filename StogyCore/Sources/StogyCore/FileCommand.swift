@@ -166,12 +166,24 @@ public struct FileCommand: Equatable, Sendable {
         return .recent(count)
     }
 
+    private static func fileSeparator(english: Bool) throws -> NSRegularExpression {
+        let conjunction = english ? "and" : "e"
+        return try NSRegularExpression(
+            pattern: #""[^"]+"|“[^”]+”|( *, *(?:\#(conjunction) +)?| +\#(conjunction) +)"#,
+            options: .caseInsensitive
+        )
+    }
+
+    private static func isEnglish(_ verb: String) -> Bool {
+        ["move", "copy", "rename", "send", "trash", "delete"].contains(verb)
+    }
+
     public init(parsing input: String) throws {
         let command = input.trimmingCharacters(in: .whitespacesAndNewlines)
         let fullRange = NSRange(command.startIndex..<command.endIndex, in: command)
         guard var action = Self.action(in: command) else { throw ParseError.invalidSyntax }
         let verb = Self.verb(in: command)
-        let english = ["move", "copy", "rename", "send", "trash", "delete"].contains(verb)
+        let english = Self.isEnglish(verb)
         func match(_ expression: NSRegularExpression?) -> NSTextCheckingResult? {
             expression?.firstMatch(in: command, range: fullRange)
         }
@@ -289,11 +301,7 @@ public struct FileCommand: Equatable, Sendable {
             try self.init(action: action, selection: group, targetName: target, sourceName: source)
             return
         }
-        let conjunction = english ? "and" : "e"
-        let separator = try NSRegularExpression(
-            pattern: #""[^"]+"|“[^”]+”|( *, *(?:\#(conjunction) +)?| +\#(conjunction) +)"#,
-            options: .caseInsensitive
-        )
+        let separator = try Self.fileSeparator(english: english)
         var names: [String] = []
         var start = list.startIndex
         for match in separator.matches(in: command, range: NSRange(list.startIndex..<list.endIndex, in: command)) {
@@ -361,5 +369,116 @@ public struct FileCommand: Equatable, Sendable {
         !value.allSatisfy(\.isWhitespace) && value != "." && value != ".."
             && !value.utf8.contains(UInt8(ascii: "/"))
             && !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+    }
+}
+
+extension FileCommand {
+    public struct Completion: Equatable, Sendable {
+        public enum Kind: Equatable, Sendable {
+            case file(source: String?)
+            case origin, destination
+        }
+
+        public let kind: Kind
+        public let prefix: String
+        public let range: NSRange
+        private let quote: Character?
+
+        // AppKit ranges refer to the UTF-16 contents of the original editor, including leading spaces.
+        public init?(_ text: String, cursor: Int) {
+            let input = text.drop(while: \.isWhitespace)
+            let offset = text.utf16.count - input.utf16.count
+            let verb = FileCommand.verb(in: text)
+            guard let action = FileCommand.action(in: text), cursor > offset + verb.utf16.count,
+                  cursor <= text.utf16.count, text.utf16.count <= 4096 else { return nil }
+            let english = FileCommand.isEnglish(verb)
+            let transfer = action == .copy || action == .move
+            let syntax = transfer ? (english ? transferEN : transferPT) : (english ? FileCommand.english : portuguese)
+            let sourceOnly = english ? delete : excluir
+            var command = String(input)
+            func match(_ pattern: NSRegularExpression?) -> NSTextCheckingResult? {
+                pattern?.firstMatch(in: command, range: NSRange(command.startIndex..., in: command))
+            }
+            func operands() -> NSTextCheckingResult? {
+                if action == .move || action == .trash, let result = match(english ? trash : lixo) { return result }
+                return match(syntax) ?? match(sourceOnly)
+            }
+            // A user can be midway through typing the last quoted name.
+            var result = operands()
+            if result == nil {
+                command += "\""
+                result = operands()
+                if result == nil {
+                    command = String(input) + "”"
+                    result = operands()
+                }
+            }
+            guard let result else { return nil }
+            let caret = cursor - offset
+            func operand(_ index: Int) -> NSRange? {
+                guard index < result.numberOfRanges else { return nil }
+                let range = result.range(at: index)
+                return range.location == NSNotFound ? nil : range
+            }
+            func includesCaret(_ range: NSRange) -> Bool {
+                range.location < caret && caret <= NSMaxRange(range)
+            }
+            var active: NSRange
+            if let target = operand(4), includesCaret(target) {
+                guard transfer else { return nil }
+                kind = .destination
+                active = target
+            } else if let origin = operand(3), includesCaret(origin) {
+                kind = .origin
+                active = origin
+            } else if let files = operand(1), includesCaret(files),
+                      let separator = try? fileSeparator(english: english) {
+                var start = files.location
+                var end = NSMaxRange(files)
+                for item in separator.matches(in: command, range: files) {
+                    let divider = item.range(at: 1)
+                    guard divider.location != NSNotFound else { continue }
+                    if divider.location >= caret { end = divider.location; break }
+                    start = NSMaxRange(divider)
+                }
+                guard start < caret else { return nil }
+                active = NSRange(location: start, length: end - start)
+                var source: String?
+                if let origin = operand(3), let range = Range(origin, in: command) {
+                    let name = command[range]
+                    source = (name.first == "\"" || name.first == "“") ? String(name.dropFirst().dropLast()) : String(name)
+                }
+                kind = .file(source: source)
+            } else { return nil }
+
+            guard let span = Range(NSRange(location: active.location, length: caret - active.location), in: command)
+            else { return nil }
+            var partial = command[span]
+            if let first = partial.first, "\"“".contains(first) {
+                quote = first
+                partial = partial.dropFirst()
+                if partial.last == (first == "“" ? "”" : "\"") { partial = partial.dropLast() }
+            } else {
+                quote = nil
+                guard partial.last?.isWhitespace != true else { return nil }
+            }
+            guard isName(partial) else { return nil }
+            prefix = String(partial)
+            range = NSRange(location: offset + active.location, length: min(active.length, input.utf16.count - active.location))
+        }
+
+        public func replacement(for name: String) -> String? {
+            guard isName(name[...]) else { return nil }
+            if name.contains("\"") || (quote == "“" && !name.contains("”")) {
+                guard !name.contains("”") else { return nil }
+                return "“\(name)”"
+            }
+            if quote != nil || name.contains(where: { $0.isWhitespace || ",“”".contains($0) })
+                || FileCommand.action(in: name) != nil
+                || ["lixo", "trash", "to", "from", "para", "de", "e", "and", "or", "ou", "arquivos", "files"].contains(name.lowercased()) {
+                return "\"\(name)\""
+            }
+            return name
+        }
     }
 }

@@ -6,11 +6,13 @@ import SwiftUI
 final class SearchPanel: NSPanel, NSTextFieldDelegate {
     static let shared = SearchPanel(folderPicker: FolderPicker(history: .shared))
     let picker = DownloadPicker()
+    let suggestions = CommandSuggestions()
     let fileSearch = AuthorizedFileSearch()
     let folderPicker: FolderPicker
 
     private let searchField = NSTextField(string: "")
     private var forwardingComposedInput = false
+    private var cursorBeforeDetails: NSRange?
 
     private var hasMarkedText: Bool {
         (searchField.currentEditor() as? NSTextView)?.hasMarkedText() == true
@@ -59,12 +61,14 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
         searchField.delegate = self
         let hostingView = NSHostingView(rootView: SearchContent(
             field: searchField, picker: picker, folderPicker: folderPicker, fileSearch: fileSearch,
+            suggestions: suggestions, complete: { [weak self] in self?.complete($0) },
             openFileSearch: { [weak self] in self?.showAuthorizedFileSearch() },
             configure: { [weak self] in self?.showFolderSettings() },
             selectFolder: { [weak self] in self?.chooseFolder(replacing: $0) },
             authorizeDownloads: { [weak self] in self?.chooseDownloads() },
             authorizeMissingFolder: { [weak self] in self?.chooseMissingFolder() },
             showPaths: { [weak self] in self?.showPaths() },
+            restoreEditor: { [weak self] in self?.restoreEditor() },
             goBack: { [weak self] in self?.goBack() },
             newAction: { [weak self] in self?.startNewAction() },
             advance: { [weak self] in self?.advanceSelection() },
@@ -77,6 +81,8 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
         hostingView.sizingOptions = []
         contentView = hostingView
         initialFirstResponder = searchField
+        NotificationCenter.default.addObserver(self, selector: #selector(cursorChanged),
+                                               name: NSTextView.didChangeSelectionNotification, object: nil)
     }
 
     private func startNewAction() {
@@ -141,8 +147,7 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
         case nil:
             switch folderPicker.screen {
             case .downloads:
-                guard FileCommand.action(in: picker.query) == nil else { return }
-                text = picker.highlighted?.path
+                text = FileCommand.action(in: picker.query) == nil ? picker.highlighted?.path : suggestions.selected?.path
             case .authorizedFiles:
                 text = fileSearch.highlighted?.path
             case .destinations:
@@ -155,7 +160,18 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
         default: return
         }
         guard let text, !text.isEmpty else { return }
+        cursorBeforeDetails = (searchField.currentEditor() as? NSTextView)?.selectedRange()
         folderPicker.pathDetails = PathDetails(text: text)
+    }
+
+    private func restoreEditor() {
+        defer { cursorBeforeDetails = nil }
+        guard folderPicker.transferReview == nil, folderPicker.screen != .settings else { return }
+        makeFirstResponder(searchField)
+        if let range = cursorBeforeDetails, let editor = searchField.currentEditor() as? NSTextView,
+           NSMaxRange(range) <= editor.string.utf16.count {
+            editor.setSelectedRange(range)
+        }
     }
 
     override func sendEvent(_ event: NSEvent) {
@@ -169,6 +185,11 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
                 return
             }
             let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            if event.keyCode == UInt16(kVK_Tab), modifiers.isEmpty,
+               let url = suggestions.selected, firstResponder === searchField.currentEditor() {
+                if !event.isARepeat { complete(url) }
+                return
+            }
             if event.keyCode == UInt16(kVK_Escape), modifiers.isEmpty, folderDialog == nil, conflictAlert == nil {
                 if !event.isARepeat { goBack() }
                 return
@@ -226,6 +247,7 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
     override func resignKey() {
         super.resignKey()
         if folderDialog == nil && conflictAlert == nil && folderPicker.pathDetails == nil && !folderPicker.moving && folderPicker.moveError == nil {
+            suggestions.reset()
             folderPicker.cancelReview()
             folderPicker.cancelScan()
             fileSearch.cancel()
@@ -236,11 +258,40 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
     func controlTextDidChange(_ notification: Notification) {
         guard !folderPicker.moving else { return }
         switch folderPicker.screen {
-        case .downloads: picker.search(for: searchField.stringValue)
+        case .downloads:
+            picker.search(for: searchField.stringValue)
+            updateSuggestions()
         case .authorizedFiles: fileSearch.search(for: searchField.stringValue, in: folderPicker.bases)
         case .destinations: folderPicker.search(for: searchField.stringValue)
         case .settings: break
         }
+    }
+
+    @objc private func cursorChanged(_ notification: Notification) {
+        guard cursorBeforeDetails == nil, let editor = notification.object as? NSTextView,
+              editor === searchField.currentEditor(),
+              editor.string == picker.query else { return }
+        updateSuggestions()
+    }
+
+    private func updateSuggestions() {
+        guard folderPicker.screen == .downloads, folderPicker.transferReview == nil,
+              folderPicker.pathDetails == nil, let editor = searchField.currentEditor() as? NSTextView,
+              !editor.hasMarkedText(), editor.selectedRange().length == 0 else {
+            suggestions.dismiss()
+            return
+        }
+        suggestions.search(editor.string, cursor: editor.selectedRange().location, picker: picker, folders: folderPicker)
+    }
+
+    private func complete(_ url: URL) {
+        guard let editor = searchField.currentEditor() as? NSTextView, !editor.hasMarkedText(),
+              suggestions.items.contains(url), let request = suggestions.request,
+              editor.string == picker.query, editor.selectedRange().length == 0,
+              FileCommand.Completion(editor.string, cursor: editor.selectedRange().location) == request,
+              let name = request.replacement(for: url.lastPathComponent) else { return }
+        editor.insertText(name, replacementRange: request.range)
+        suggestions.dismiss()
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
@@ -329,7 +380,9 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
 
     private func moveSelection(by step: Int) {
         switch folderPicker.screen {
-        case .downloads: picker.moveSelection(by: step)
+        case .downloads:
+            if suggestions.selected != nil { suggestions.move(by: step) }
+            else { picker.moveSelection(by: step) }
         case .authorizedFiles: fileSearch.moveSelection(by: step)
         case .destinations:
             if folderPicker.chosen == nil { folderPicker.moveSelection(by: step) }
@@ -347,7 +400,8 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
         }
         switch folderPicker.screen {
         case .downloads:
-            orderOut(nil)
+            if suggestions.selected != nil { suggestions.dismiss() }
+            else { orderOut(nil) }
         case .authorizedFiles:
             setScreen(.downloads)
         case .destinations:
@@ -570,6 +624,7 @@ final class SearchPanel: NSPanel, NSTextFieldDelegate {
     }
 
     private func setScreen(_ screen: FolderPicker.Screen) {
+        suggestions.reset()
         folderPicker.cancelReview()
         makeFirstResponder(nil)
         folderPicker.screen = screen
@@ -660,12 +715,15 @@ private struct SearchContent: View {
     @ObservedObject var picker: DownloadPicker
     @ObservedObject var folderPicker: FolderPicker
     @ObservedObject var fileSearch: AuthorizedFileSearch
+    @ObservedObject var suggestions: CommandSuggestions
+    let complete: (URL) -> Void
     let openFileSearch: () -> Void
     let configure: () -> Void
     let selectFolder: (UUID?) -> Void
     let authorizeDownloads: () -> Void
     let authorizeMissingFolder: () -> Void
     let showPaths: () -> Void
+    let restoreEditor: () -> Void
     let goBack: () -> Void
     let newAction: () -> Void
     let advance: () -> Void
@@ -700,9 +758,7 @@ private struct SearchContent: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .modifier(LauncherChrome())
-        .sheet(item: $folderPicker.pathDetails, onDismiss: {
-            if !reviewing && !settingsOpen { field.window?.makeFirstResponder(field) }
-        }) { details in
+        .sheet(item: $folderPicker.pathDetails, onDismiss: restoreEditor) { details in
             PathDetailsView(details: details)
         }
         .onChange(of: folderPicker.bases) { _, bases in
@@ -840,7 +896,9 @@ private struct SearchContent: View {
             LauncherStatus(title: "Operação interrompida", detail: message,
                            symbol: "exclamationmark.triangle", tone: .destructive)
         case nil:
-            if folderPicker.screen == .downloads, let action = FileCommand.action(in: picker.query) {
+            if folderPicker.screen == .downloads, suggestions.selected != nil {
+                CommandSuggestionList(suggestions: suggestions, complete: complete)
+            } else if folderPicker.screen == .downloads, let action = FileCommand.action(in: picker.query) {
                 let example = FileCommand.example(for: picker.query) ?? action.example
                 let english = example.hasPrefix("move ") || example.hasPrefix("copy ")
                 let groups = english ? "“the last 4 files”, “all files” ou “all PDFs”"
@@ -894,7 +952,13 @@ private struct SearchContent: View {
 
     private var footer: some View {
         HStack(spacing: 8) {
-            if folderPicker.screen == .downloads {
+            if folderPicker.screen == .downloads, let url = suggestions.selected {
+                LauncherShortcutButton(title: "Fechar sugestões", key: .escape, action: goBack)
+                Spacer()
+                if suggestions.items.count > 1 { selectionHint }
+                LauncherShortcutButton(title: "Completar", key: .tab) { complete(url) }
+                LauncherShortcutButton(title: "Revisar", key: .enter, primary: true, action: advance)
+            } else if folderPicker.screen == .downloads {
                 let isCommand = FileCommand.action(in: picker.query) != nil
                 let authorize = picker.needsAuthorization && !isCommand
                 LauncherShortcutButton(title: "Configurar pastas", key: .settings, action: configure)

@@ -443,3 +443,56 @@ import Testing
         #expect(throws: FileCommand.ParseError.self) { try FileCommand(parsing: text) }
     }
 }
+
+@Suite struct CommandCompletionTests {
+    @Test(arguments: [
+        "mova p2", "COPIE A.pdf, p2", "renomear A.pdf e p2", "envie “p2",
+        "  move p2", "copy A.pdf and p2", "delete p2", "send \"p2", "trash p2"
+    ])
+    func completesOnlyActiveFile(_ text: String) throws {
+        let request = try #require(FileCommand.Completion(text, cursor: text.utf16.count))
+        #expect(request.kind == .file(source: nil))
+        #expect(request.prefix == "p2")
+        let value = try #require(request.replacement(for: "P2 de Março.jpeg"))
+        let completed = (text as NSString).replacingCharacters(in: request.range, with: value)
+        #expect(completed.hasSuffix("P2 de Março.jpeg\"") || completed.hasSuffix("P2 de Março.jpeg”"))
+        let prefix = text.dropLast(text.hasSuffix("“p2") || text.hasSuffix("\"p2") ? 3 : 2)
+        #expect(completed == prefix + value)
+    }
+
+    @Test(arguments: ["mova p2 de au", "envie p2 da pasta au", "delete p2 from au", "copy a from the folder au"])
+    func origin(_ text: String) throws {
+        let request = try #require(FileCommand.Completion(text, cursor: text.utf16.count))
+        #expect(request.kind == .origin)
+        #expect(request.prefix == "au")
+    }
+
+    @Test(arguments: ["move p2 from Notes to the folder fi", "copie todos os PDFs de Aulas para a pasta fi"])
+    func destination(_ text: String) throws {
+        let request = try #require(FileCommand.Completion(text, cursor: text.utf16.count))
+        #expect(request.kind == .destination)
+        #expect(request.prefix == "fi")
+    }
+
+    @Test func preservesSuffixAndQuotes() throws {
+        let prefix = #"  copie "🧪 e teste.pdf" e "rel"#
+        let text = prefix + #"atório" de "Aulas de Física" para Entregas"#
+        let request = try #require(FileCommand.Completion(text, cursor: prefix.utf16.count))
+        #expect(request.kind == .file(source: "Aulas de Física"))
+        #expect(request.prefix == "rel")
+        let file = #"Relatório "A", parte 2.pdf"#
+        let replacement = try #require(request.replacement(for: file))
+        let command = try FileCommand(parsing: (text as NSString).replacingCharacters(in: request.range, with: replacement))
+        #expect(command.filenames == ["🧪 e teste.pdf", file])
+        #expect(command.targetName == "Entregas")
+        #expect(command.sourceName == "Aulas de Física")
+        #expect(request.replacement(for: "bad\nname") == nil)
+        #expect(request.replacement(for: "a\"b”") == nil)
+    }
+
+    @Test(arguments: ["p2", "mova ", "mova ../p", "rename p2 to New", "renomeie A para fi",
+                      "envie p2 ao Lixo", "send p2 to Tr", "delete p2 to Trash", "copie \"\""])
+    func ignoresNonReferences(_ text: String) {
+        #expect(FileCommand.Completion(text, cursor: text.utf16.count) == nil)
+    }
+}

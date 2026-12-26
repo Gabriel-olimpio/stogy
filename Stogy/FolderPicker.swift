@@ -215,7 +215,7 @@ final class FolderPicker: ObservableObject {
     }
 
     // A missing source ID means the default Downloads grant, never a global search.
-    private nonisolated static func openSource(
+    nonisolated static func openSource(
         _ id: UUID?, directory: URL?, bases: [FolderBase], downloads: DownloadsAccess
     ) throws -> URL {
         let root: URL

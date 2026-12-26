@@ -47,6 +47,8 @@ Na versão em desenvolvimento, os atalhos aparecem junto às ações disponívei
 
 | Onde | Atalho | Ação |
 |---|---|---|
+| Sugestões | **↑/↓** e **Tab** | Destacar e inserir um nome no comando |
+| Sugestões | **⌘I** ou **Esc** | Consultar o caminho ou fechar a lista |
 | Entrada | **Enter** | Revisar comando escrito ou selecionar um arquivo |
 | Entrada | **⌥Enter** | Interpretar um pedido em linguagem natural |
 | Entrada | **⌘F** | Buscar nas pastas autorizadas |
@@ -61,6 +63,12 @@ Na versão em desenvolvimento, os atalhos aparecem junto às ações disponívei
 | Busca, escolha ou prévia | **Esc** | Voltar sem executar |
 
 Solte Enter antes de usar ⌘Enter para confirmar. Segurar Enter não confirma uma prévia nem repete a operação. O envio ao Lixo exige o botão destrutivo. Durante a execução, aguarde o resultado.
+
+### Completar nomes com Tab
+
+Na versão em desenvolvimento, digite `mova p2` e aguarde as sugestões de Downloads. Use **↑/↓** para destacar um arquivo, **⌘I** para conferir o caminho e **Tab** para inserir o nome. Continue com ` para rec` e use **Tab** para completar a pasta. Confira o comando e pressione **Enter** para revisar. **Esc** fecha as sugestões e mantém o texto. Sem sugestões, Tab segue a navegação do macOS.
+
+Também funciona em inglês e no meio do comando. Por exemplo, em `copy p2 from Aulas to Entregas`, posicione o cursor após `p2` para procurar arquivos diretamente em `Aulas`. A origem precisa ser única e autorizada. Tab insere somente o nome. Se houver duas pastas chamadas `Aulas`, a revisão ainda pede que você escolha a pasta.
 
 ### Conferir os caminhos antes de confirmar
 
@@ -256,7 +264,7 @@ xcrun swiftc -swift-version 6 -I "$stogy_products" "$stogy_products/StogyCore.o"
   Stogy/DownloadMove.swift Tests/MoveSmoke.swift \
   -o "$stogy_build/MoveSmoke" && "$stogy_build/MoveSmoke"
 xcrun swiftc -swift-version 6 -I "$stogy_products" "$stogy_products/StogyCore.o" \
-  Stogy/Download.swift Stogy/DownloadPicker.swift \
+  Stogy/Download.swift Stogy/DownloadPicker.swift Stogy/CommandSuggestions.swift \
   Stogy/DestinationFolder.swift Stogy/DownloadMove.swift Stogy/FolderPicker.swift \
   Stogy/LauncherAppearance.swift Stogy/NaturalTransferInterpreter.swift \
   Stogy/SearchPanel.swift Stogy/AuthorizedFileSearch.swift \
